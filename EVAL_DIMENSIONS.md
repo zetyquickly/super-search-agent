@@ -1,0 +1,5 @@
+1. serach needed vs search not needed / freshness trap - parametric knowledge should do no or minimal search calls (thoughts: decide confidently that knowledge is enough, and proactively limit the number of API calls, measure the quality). measure the quality of answers in case the newest data might be required for proper answer with search instead of parametric knowledge. 
+2. Multi-hop - "a person one a nobel prize in 19XY" - search->read->search_again evals required 
+3. disambiguation - "what's mercury orbital period" - measure quality how well agent reformulates the query if needed
+4. abstention - measure how well do we obstain from answering questions and running the calls for those questions that are unaswerable from the wikipedia "what did marie curie ate for breakfast?" 
+5. citation groundedness - evaluate factuality given the response traces
