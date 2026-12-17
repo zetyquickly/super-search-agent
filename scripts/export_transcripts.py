@@ -1,7 +1,8 @@
 """Export redacted copies of Claude Code session transcripts.
 
 Reads every *.jsonl under the Claude Code project transcripts directory
-(skipping memory/), replaces Anthropic API keys with a placeholder, and writes
+(skipping memory/), replaces Anthropic API keys and personal email addresses with
+placeholders, and writes
 copies to ./transcripts/ preserving relative paths. Originals are never modified.
 
 Usage: uv run python scripts/export_transcripts.py
@@ -16,10 +17,20 @@ SRC = Path.home() / ".claude/projects/-Users-emil-Projects-media-wiki"
 DST = Path(__file__).resolve().parent.parent / "transcripts"
 PLACEHOLDER = "sk-ant-…REDACTED"
 
+EMAIL_PLACEHOLDER = "<email-redacted>"
+
 PATTERNS = [
     re.compile(r"sk-ant-[A-Za-z0-9]+-[A-Za-z0-9_-]{20,}"),
     re.compile(r"sk-ant-[A-Za-z0-9_-]{30,}"),  # fallback
 ]
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# Addresses that are not personal: commit trailers and documentation examples.
+EMAIL_KEEP = ("noreply@anthropic.com", "@example.com", "@example.org")
+
+
+def _email(m: re.Match) -> str:
+    addr = m.group(0)
+    return addr if addr.lower().endswith(EMAIL_KEEP) else EMAIL_PLACEHOLDER
 
 
 def redact(text: str) -> tuple[str, int]:
@@ -27,7 +38,8 @@ def redact(text: str) -> tuple[str, int]:
     for pat in PATTERNS:
         text, n = pat.subn(PLACEHOLDER, text)
         total += n
-    return text, total
+    text, n = EMAIL.subn(_email, text)
+    return text, total + n
 
 
 def main() -> int:
