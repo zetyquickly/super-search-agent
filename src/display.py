@@ -32,7 +32,8 @@ def _row(gutter: str, content: str) -> Table:
 def _tool_arg(name: str, inp: dict) -> str:
     if name == "search_wikipedia":
         return escape(f'"{inp.get("query", "")}"')
-    return escape(", ".join(inp.get("titles", [])))
+    focus = f' [dim]focus="{escape(inp["focus"])}"[/]' if inp.get("focus") else ""
+    return escape(", ".join(inp.get("titles", []))) + focus
 
 
 def _tool_summary(name: str, output: str, is_error: bool) -> str:

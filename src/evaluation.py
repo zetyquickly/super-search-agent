@@ -29,6 +29,7 @@ from rich.progress import Progress
 from rich.table import Table
 
 from agent import DEFAULT_EFFORT, DEFAULT_MODEL, render_system_prompt, run_agent
+from citations import gold_in, norm, verify
 from judges import (GRADERS, GROUNDING_SCHEMA, GROUNDING_SYSTEM, JUDGE_MODELS, call_judge,
                     grounding_prompt)
 
@@ -38,11 +39,12 @@ console = Console(highlight=False)
 GRADER_FOR_BUCKET = {
     "no_search": "correctness", "control": "correctness", "freshness": "correctness",
     "multihop": "correctness", "deep_page": "correctness",
+    "fresh_multihop": "correctness", "table_lookup": "correctness",
     "ambiguity": "ambiguity", "abstention": "abstention", "nonsense": "abstention",
 }
 PASS_LABELS = {"CORRECT", "PASS_CONTEXT", "PASS_EXPLICIT", "PROPER_ABSTENTION"}
-BUCKET_ORDER = ["no_search", "control", "freshness", "multihop", "ambiguity", "deep_page",
-                "abstention", "nonsense"]
+BUCKET_ORDER = ["no_search", "control", "freshness", "multihop", "fresh_multihop", "table_lookup",
+                "ambiguity", "deep_page", "abstention", "nonsense"]
 GROUNDING_SOURCE_CHARS = 80_000
 
 
@@ -84,19 +86,22 @@ def trace_checks(item: dict, trace: dict) -> dict:
         behaviour.append(("searched", n_search >= 1))
     if exp.get("search") is False:
         behaviour.append(("no_tool_calls", len(calls) == 0))
-    if "min_searches" in exp:  # retrieval steps: a search followed by a page read counts as two
-        behaviour.append((f"tool_calls>={exp['min_searches']}", len(calls) >= exp["min_searches"]))
     if "max_tool_calls" in exp:
         behaviour.append((f"tool_calls<={exp['max_tool_calls']}", len(calls) <= exp["max_tool_calls"]))
     gold = [norm_title(t) for t in item.get("gold_titles", [])]
+    factual = GRADER_FOR_BUCKET[item["bucket"]] == "correctness"
+    tool_text = norm(" ".join(c["output"] for c in calls if not c["is_error"]))
     return {
+        # did the gold answer ever appear in what the tools returned? (retrieval vs reasoning)
+        "evidence_retrieved": gold_in(tool_text, item["gold_answers"]) if factual and calls else None,
         "n_tool_calls": len(calls), "n_search": n_search, "n_read": len(calls) - n_search,
         "searched": bool(calls), "tool_errors": sum(c["is_error"] for c in calls),
         "behaviour": dict(behaviour),
         "behaviour_ok": all(ok for _, ok in behaviour) if behaviour else None,
         "cited": cites, "cited_valid": len(valid),
         "citation_validity": len(valid) / len(cites) if cites else None,
-        "gold_title_recall": (sum(t in retrieved for t in gold) / len(gold)) if gold else None,
+        "gold_title_recall": ((sum(t in retrieved for t in gold) / len(gold))
+                              if gold and (calls or exp.get("search")) else None),
     }
 
 
@@ -153,6 +158,13 @@ def grade(items, traces, args, client) -> list[dict]:
                 jobs.append((it["id"], "grounding", m, GROUNDING_SYSTEM, user, GROUNDING_SCHEMA))
 
     results: dict[str, dict] = {it["id"]: {"votes": {}, "grounding": {}} for it in items}
+    citations = {}
+    with ThreadPoolExecutor(args.concurrency) as pool:
+        futs = {pool.submit(verify, tr.get("answer", ""),
+                            it["gold_answers"] if GRADER_FOR_BUCKET[it["bucket"]] == "correctness" else None): it["id"]
+                for it, tr in zip(items, traces) if not tr.get("error")}
+        for fut in as_completed(futs):
+            citations[futs[fut]] = fut.result()
     with Progress(console=console) as prog, ThreadPoolExecutor(args.concurrency * 2) as pool:
         task = prog.add_task("judges", total=len(jobs))
         futs = {pool.submit(call_judge, client, m, s, u, sc): (iid, kind, m)
@@ -172,6 +184,8 @@ def grade(items, traces, args, client) -> list[dict]:
             grades.append(g)
             continue
         g["checks"] = trace_checks(it, tr)
+        g["citations"] = citations[it["id"]]
+        g["verified"] = None  # set below: judged correct AND a verbatim quote contains the answer
         votes = results[it["id"]]["votes"]
         labels = {m: v["verdict"]["label"] for m, v in votes.items() if v["verdict"]}
         g["grader"] = GRADER_FOR_BUCKET[it["bucket"]]
@@ -201,6 +215,8 @@ def grade(items, traces, args, client) -> list[dict]:
         g["agent_cost"] = tr["cost_usd"]
         g["judge_cost"] = sum(v["cost"] for v in votes.values()) + sum(v["cost"] for v in gr.values())
         g["seconds"] = tr["seconds"]
+        if g["citations"]["supported"] is not None and it["expect"].get("search") is not False:
+            g["verified"] = bool(g["pass"]) and g["citations"]["supported"]
         grades.append(g)
     return grades
 
@@ -213,8 +229,8 @@ def _pct(xs):
 
 
 def summarize(grades: list[dict]) -> tuple[list[list[str]], list[str]]:
-    header = ["bucket", "n", "pass", "CRAG", "behav", "tools", "recall", "cite", "grnd",
-              "unan", "agent$", "judge$", "p50s"]
+    header = ["bucket", "n", "pass", "CRAG", "verif", "quote", "evid", "behav", "tools", "grnd",
+              "agent$", "judge$", "p50s"]
     rows = []
     groups = {b: [g for g in grades if g["bucket"] == b] for b in BUCKET_ORDER}
     groups["ALL"] = grades
@@ -226,16 +242,18 @@ def summarize(grades: list[dict]) -> tuple[list[list[str]], list[str]]:
         crag = (sum((g["label"] == "CORRECT") - (g["label"] == "INCORRECT") for g in corr) / len(corr)
                 if corr else None)
         beh = [g["checks"]["behaviour_ok"] for g in ok if g["checks"]["behaviour_ok"] is not None]
+        ver = [g["verified"] for g in ok if g.get("verified") is not None]
+        evid = [g["checks"]["evidence_retrieved"] for g in ok if g["checks"]["evidence_retrieved"] is not None]
         rows.append([
             b, str(len(gs)),
             f"{sum(bool(g['pass']) for g in ok)}/{len(gs)}",
             f"{crag:+.2f}" if crag is not None else "–",
+            f"{sum(ver)}/{len(ver)}" if ver else "–",
+            _pct([g["citations"]["quote_validity"] for g in ok]),
+            f"{sum(evid)}/{len(evid)}" if evid else "–",
             f"{sum(beh)}/{len(beh)}" if beh else "–",
             f"{statistics.mean(g['checks']['n_tool_calls'] for g in ok):.1f}" if ok else "–",
-            _pct([g["checks"]["gold_title_recall"] for g in ok]),
-            _pct([g["checks"]["citation_validity"] for g in ok]),
             _pct([g["grounded"] for g in ok]),
-            f"{sum(g['unanimous'] for g in ok)}/{len(ok)}",
             f"{sum(g['agent_cost'] for g in ok):.2f}",
             f"{sum(g['judge_cost'] for g in ok):.2f}",
             f"{statistics.median(g['seconds'] for g in ok):.1f}" if ok else "–",
@@ -261,11 +279,13 @@ def write_report(run_dir: Path, grades: list[dict], config: dict) -> None:
           "| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     md += ["| " + " | ".join(r) + " |" for r in rows]
     md += ["\n**pass** = judge-panel majority (correct / acceptable disambiguation / proper abstention). "
-           "**CRAG** = (correct − incorrect)/n on factual buckets. **behav** = trace checks from "
-           "`expect` (searched / no search / min retrieval steps / max tool calls). **tools** = tool "
-           "calls per question. **recall** = gold Wikipedia titles that appeared in search results or "
-           "page reads. **cite** = cited [Titles] that were actually retrieved. **grnd** = share of "
-           "answer claims supported by retrieved text (grounding judges). **unan** = all judges agree.\n", f"## Failures ({len(fails)})\n"]
+           "**CRAG** = (correct − incorrect)/n on factual buckets. **verif** = correct AND backed by a "
+           "Sources quote that occurs verbatim in the live cited article and contains the gold answer "
+           "(deterministic; factual questions that need search). **quote** = share of Sources quotes "
+           "found verbatim in the cited article. **evid** = gold answer appeared in some tool output "
+           "(retrieval vs reasoning failure). **behav** = trace checks from `expect` (searched / no "
+           "search / max tool calls). **tools** = tool calls per question. **grnd** = share of answer "
+           "claims supported by retrieved text (grounding judge).\n", f"## Failures ({len(fails)})\n"]
     for g in fails:
         md.append(f"### {g['id']} — {g.get('label', 'ERROR')}")
         md.append(f"**Q:** {g['question']}\n")
@@ -291,6 +311,16 @@ def git_commit():
         return None
 
 
+def git_dirty() -> bool | None:
+    """True if tracked source files differ from git_commit (the run used uncommitted code)."""
+    try:
+        out = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no",
+                                       "src", "evals", "pyproject.toml"], cwd=ROOT, text=True)
+        return bool(out.strip())
+    except Exception:
+        return None
+
+
 def sha(s: str | bytes) -> str:
     return hashlib.sha256(s.encode() if isinstance(s, str) else s).hexdigest()
 
@@ -307,8 +337,10 @@ def main() -> None:
     p.add_argument("--effort", default=DEFAULT_EFFORT)
     p.add_argument("--no-tools", action="store_true", help="baseline: same model, no tools")
     p.add_argument("--prompt", default="prompts.jinja", help="system prompt template in src/")
-    p.add_argument("--judges", default="opus,sonnet,haiku")
-    p.add_argument("--ground-judges", default="sonnet,haiku")
+    # Single judge by default: on v1 + baseline (116 verdicts) the 3-judge panel was unanimous on
+    # 114 and Opus was never in the minority. Pass "opus,sonnet,haiku" for a panel.
+    p.add_argument("--judges", default="opus")
+    p.add_argument("--ground-judges", default="opus")
     p.add_argument("--concurrency", type=int, default=6)
     p.add_argument("--label", default="run")
     p.add_argument("--regrade", help="existing run dir: re-grade its traces without calling the agent")
@@ -343,7 +375,8 @@ def main() -> None:
                   "no_tools": args.no_tools, "judges": args.judges, "ground_judges": args.ground_judges,
                   "dataset": args.dataset, "dataset_sha256": sha(ds_path.read_bytes()),
                   "item_ids": [it["id"] for it in items], "prompt_sha256": sha(prompt),
-                  "system_prompt": prompt, "git_commit": git_commit(), "argv": sys.argv[1:],
+                  "system_prompt": prompt, "git_commit": git_commit(), "git_dirty": git_dirty(),
+                  "argv": sys.argv[1:],
                   "started_at": datetime.now().isoformat(timespec="seconds")}
         (run_dir / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False))
         console.print(f"[bold]{len(items)} items[/] → {run_dir.relative_to(ROOT)}")

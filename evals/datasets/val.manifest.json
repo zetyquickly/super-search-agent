@@ -1,7 +1,7 @@
 {
   "split": "val",
   "seed": 20261216,
-  "n_items": 58,
+  "n_items": 71,
   "counts": {
     "no_search": {
       "handwritten": 8
@@ -10,19 +10,25 @@
       "simpleqa_verified": 8
     },
     "freshness": {
-      "handwritten": 4,
+      "handwritten": 5,
       "freshqa": 4
     },
     "multihop": {
       "bamboogle": 5,
       "frames": 5
     },
+    "fresh_multihop": {
+      "handwritten": 5
+    },
+    "table_lookup": {
+      "handwritten": 5
+    },
     "ambiguity": {
       "handwritten": 4,
       "ambigdocs": 4
     },
     "deep_page": {
-      "handwritten": 4
+      "handwritten": 6
     },
     "abstention": {
       "handwritten": 4,
@@ -32,7 +38,7 @@
       "handwritten": 4
     }
   },
-  "dataset_sha256": "170f501880ce1b8dd1cfcfa8d9a6b1d3c4832f609a14d336bdb4f4739e6cfe4e",
+  "dataset_sha256": "1455cd112ca285586b76bfc2b3ec44585fdd8c4507c91db8ef784f899098820e",
   "sources": {
     "simpleqa_verified": {
       "hf_id": "google/simpleqa-verified",
@@ -82,9 +88,9 @@
       "citation": "Vu et al. 2023, FreshLLMs (FreshQA), sheet version of 2026-04-21"
     }
   },
-  "handwritten_sha256": "5f8b2bd79860d14bd89c55ee8c0dfd97322ad9f68b811e01432b5d4698508b52",
-  "gold_review_sha256": "6a4cf610610580a5037b95723f9548777249e4a32106721f8ca6c025d8be0ff3",
+  "handwritten_sha256": "37262254fe14ba5979b57156211de63820763313b9d320445a32198c2711710d",
+  "gold_review_sha256": "cd08c1fe5fe136df42a7c5cf25ea80d68aadb570f10a6088ed4b528fb1e3c9e6",
   "needs_gold_recheck": [],
-  "builder_git_commit": "59bfbfa38a1f168604b640048f9c37eb687de248",
-  "built_at": "2026-12-16T23:56:57+00:00"
+  "builder_git_commit": "4c603eaadd4927ee7f991f9c65497e1047c59b7b",
+  "built_at": "2026-12-17T00:58:36+00:00"
 }

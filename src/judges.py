@@ -111,7 +111,7 @@ def abstention_prompt(item: dict, answer: str) -> str:
 
 GROUNDING_SYSTEM = """You check whether an answer is supported by the source documents a search assistant retrieved. Only the sources count: a claim that is true in the real world but absent from the sources is UNSUPPORTED.
 
-1. Split the answer into atomic factual claims. Skip statements about the assistant itself ("I searched...", "answered from general knowledge", "I could not find...").
+1. Split the answer into atomic factual claims about the world. Skip statements about the assistant itself ("I searched...", "answered from general knowledge", "I could not find..."), about today's date, and about what the sources do or do not contain.
 2. For each claim give:
    - cited_title: the [Article Title] citation attached to the claim's sentence, or "" if none;
    - verdict: SUPPORTED (stated in or directly implied by the sources), PARTIAL (only part of the claim is supported), or UNSUPPORTED;

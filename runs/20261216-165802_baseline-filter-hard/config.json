@@ -1,0 +1,40 @@
+{
+  "label": "baseline-filter-hard",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "prompt_template": "prompts_baseline.jinja",
+  "no_tools": true,
+  "judges": "opus",
+  "ground_judges": "opus",
+  "dataset": "evals/datasets/val.jsonl",
+  "dataset_sha256": "4d64e1ea5f0dcee59ef29b14e37b73df8a19d83674bee340353a005b1fdb79d5",
+  "item_ids": [
+    "freshness-05",
+    "fresh_multihop-01",
+    "fresh_multihop-02",
+    "fresh_multihop-03",
+    "fresh_multihop-04",
+    "fresh_multihop-05",
+    "table_lookup-01",
+    "table_lookup-02",
+    "table_lookup-03",
+    "table_lookup-04",
+    "table_lookup-05",
+    "deep_page-05",
+    "deep_page-06",
+    "deep_page-07"
+  ],
+  "prompt_sha256": "45bb9f6802137065f1eccac7d5d7dd6e74a62b2d4b2ca15914c09bca5814d013",
+  "system_prompt": "Answer the user's question accurately and concisely. Today's date is 2026-12-16. If you do not know the answer or the question cannot be answered, say so instead of guessing.\n",
+  "git_commit": "4c603eaadd4927ee7f991f9c65497e1047c59b7b",
+  "argv": [
+    "--ids",
+    "freshness-05,fresh_multihop-01,fresh_multihop-02,fresh_multihop-03,fresh_multihop-04,fresh_multihop-05,table_lookup-01,table_lookup-02,table_lookup-03,table_lookup-04,table_lookup-05,deep_page-05,deep_page-06,deep_page-07",
+    "--no-tools",
+    "--prompt",
+    "prompts_baseline.jinja",
+    "--label",
+    "baseline-filter-hard"
+  ],
+  "started_at": "2026-12-16T16:58:02"
+}

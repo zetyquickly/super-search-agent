@@ -276,9 +276,11 @@ def sample(bucket: str, source: str, k: int, split: str, seed: int, review: dict
 def handwritten(split: str) -> list[dict]:
     if split != "val":
         return []
-    items = []
+    items, review = [], load_review()
     for line in HANDWRITTEN.open(encoding="utf-8"):
         r = json.loads(line)
+        if review.get(r["id"], {}).get("status") == "excluded":
+            continue
         items.append({
             "id": r["id"], "split": split, "bucket": r["bucket"], "question": r["question"],
             "gold_answers": r["gold_answers"], "gold_titles": r["gold_titles"], "expect": r["expect"],
@@ -310,8 +312,8 @@ def main() -> None:
     items = [it for (bucket, source), k in QUOTAS.items()
              for it in sample(bucket, source, k, args.split, args.seed, review)]
     items += handwritten(args.split)
-    order = ["no_search", "control", "freshness", "multihop", "ambiguity", "deep_page",
-             "abstention", "nonsense"]
+    order = ["no_search", "control", "freshness", "multihop", "fresh_multihop", "table_lookup",
+             "ambiguity", "deep_page", "abstention", "nonsense"]
     items.sort(key=lambda it: (order.index(it["bucket"]), it["id"]))
 
     OUT.mkdir(exist_ok=True)
