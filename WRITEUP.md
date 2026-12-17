@@ -1,9 +1,9 @@
 # Wikipedia QA Agent: Design Doc
 
-**Model:** Claude Opus 5.5 (`claude-opus-5-5`, `medium` effort) for the agent. Claude Opus 5.5 for the judge.
-**Time spent:** about 6.5 hours of wall-clock time on 16 Dec 2026 (14:40–21:10), including the eval runs, writeup and slides. Roughly 2–2.5 hours of that was active back-and-forth with Claude Code, going by the transcript timestamps.
-**Video (~5 min):** https://youtu.be/JyBc1F5Axts
-**Detailed numbers:** [evals/REPORT.md](evals/REPORT.md). **My starting notes:** [DESIGN.md](DESIGN.md), [EVAL_DIMENSIONS.md](EVAL_DIMENSIONS.md), [PIPELINE.md](PIPELINE.md), [BAD_RESPONSES.md](BAD_RESPONSES.md).
+- **Model:** Claude Opus 5.5 (`claude-opus-5-5`, `medium` effort) for the agent. Claude Opus 5.5 for the judge.
+- **Time spent:** about 6.5 hours of wall-clock time on 16 Dec 2026 (14:40–21:10), including the eval runs, writeup and slides. Roughly 2–2.5 hours of that was active back-and-forth with Claude Code, going by the transcript timestamps.
+- **Video (~5 min):** https://youtu.be/JyBc1F5Axts
+- **Detailed numbers:** [evals/REPORT.md](evals/REPORT.md). **My starting notes:** [DESIGN.md](DESIGN.md), [EVAL_DIMENSIONS.md](EVAL_DIMENSIONS.md), [PIPELINE.md](PIPELINE.md), [BAD_RESPONSES.md](BAD_RESPONSES.md).
 
 ---
 
@@ -31,6 +31,7 @@ The prompt ([src/prompts.jinja](src/prompts.jinja)) is a short set of tagged rul
 | `no_chat` | Greetings, small talk and gibberish get one fixed line, with no search | It started from a real bad response I logged: the agent replied to "salam aleykumov" with a friendly greeting. |
 
 **What I deliberately left out:**
+
 - **No few-shot examples.** On a saturated benchmark they would mostly teach the eval set's own phrasing.
 - **No "always search" rule.** Deciding whether to search is part of what's being measured.
 - **No automatic retrieval before the model answers.** The model decides whether to search.
@@ -39,6 +40,7 @@ The prompt ([src/prompts.jinja](src/prompts.jinja)) is a short set of tagged rul
 ## 3. Eval design
 
 **Dimensions.** I wrote these down before building anything ([EVAL_DIMENSIONS.md](EVAL_DIMENSIONS.md)):
+
 - **Search needed or not.** An agent that always searches wastes money; one that never searches goes stale.
 - **Multi-hop.** Search, read, then search again on what was found, rather than filling the middle step from memory.
 - **Disambiguation.** Does it notice that a name is ambiguous, and handle it?
@@ -46,6 +48,7 @@ The prompt ([src/prompts.jinja](src/prompts.jinja)) is a short set of tagged rul
 - **Grounding and verifiable citations.** Is every claim backed by text that was actually retrieved?
 
 **Dataset.** There are 71 val questions in 10 groups and 30 held-out test questions. They come from pinned public sets (SimpleQA Verified, FreshQA, Bamboogle, FRAMES, AmbigDocs), plus hand-written questions for the gaps:
+
 - post-cutoff events;
 - answers that exist only in an infobox or table;
 - answers more than 20k characters into an article;
@@ -54,6 +57,7 @@ The prompt ([src/prompts.jinja](src/prompts.jinja)) is a short set of tagged rul
 Every item records its provenance. Dataset answers were re-checked against live Wikipedia, and each check is logged with a quote (`gold_review.jsonl`).
 
 **Metrics:**
+
 - **pass:** an LLM judge using a SimpleQA-style rubric. Separate rubrics grade ambiguity and abstention.
 - **CRAG score:** (correct − incorrect) / n, so a refusal scores better than a wrong answer.
 - **verified:** the answer is correct, and a quote appears verbatim in the live cited article and contains the gold answer. This check is deterministic.
@@ -62,6 +66,7 @@ Every item records its provenance. Dataset answers were re-checked against live 
 - **grounding**, plus **cost** and **latency**.
 
 **Key choices and why:**
+
 - **A no-tools baseline as a control.** It's the same model with a plain prompt, so every gain is measured against what the model already knows. The hardest groups keep a question only if the baseline fails it (13 of 14 candidates kept).
 - **A deterministic quote verifier, not just the judge.** An LLM judge can't tell a real quote from a plausible one. The verifier fetches the cited article itself and ignores what the agent's tools returned.
 - **A measured judge.** I started with an Opus, Sonnet and Haiku panel. It agreed on 114 of 116 verdicts and Opus was never outvoted, so I switched to a single Opus judge.
@@ -79,6 +84,7 @@ Every item records its provenance. Dataset answers were re-checked against live 
 The v3 and v4 rows use the v4 quote matcher. The baseline's verbatim and verified figures come from a run with the same Sources instruction, quoting from memory.
 
 **Succeeds**, comparing v4 to the baseline:
+
 - Post-cutoff chains: 5/5 vs 0/5.
 - Table and infobox lookups: 5/5 vs 0/5.
 - Freshness: 9/9 vs 3/9.
@@ -89,11 +95,13 @@ The v3 and v4 rows use the v4 quote matcher. The baseline's verbatim and verifie
 - Cost: about $0.04 per question for the agent.
 
 **Fails, or weak:**
+
 - **Confident memory.** In v4 the agent answered "What is the boiling point of mercury?" without searching. The °C value was right and the kelvin value wrong (673.88 instead of 629.88).
 - **Multi-hop from memory.** On classic multi-hop questions (Bamboogle) the model usually supplies the middle entity itself: 26 traces never chained on retrieved text. The baseline scores 9/10 on that group, so it mostly measures memorisation.
 - **Short quotes.** An infobox line like "Total: 305" is too short for the verifier to accept on its own, so a correct answer goes unverified.
 
 **What I learned:**
+
 - **The main risk is skipping search when memory feels sure,** not bad searching.
 - **The sanity tier saturated quickly (97%).** After v2, the useful signal came from the citation tier and from per-question diffs between versions, not from the headline pass rate.
 - **A single run moves by about ±2 questions out of 71.** Version-to-version differences of 1–2 questions are noise.
@@ -110,6 +118,7 @@ The v3 and v4 rows use the v4 quote matcher. The baseline's verbatim and verifie
 ## 6. Limitations and next steps
 
 **Limitations:**
+
 - **Self-judged.** The judge is the same model as the agent. The gold reference limits self-preference, but there's no human agreement check yet.
 - **Single runs.** Every number comes from one run, and differences of 1–2 questions per group are noise.
 - **Memorised data.** Bamboogle is probably in the training data, and the deep-page Panama Canal question has two valid record holders, so its gold answer needs review.
@@ -117,6 +126,7 @@ The v3 and v4 rows use the v4 quote matcher. The baseline's verbatim and verifie
 - **Reproducibility gap.** v2 and v3 ran on uncommitted code, so their `config.json` records the wrong commit; the saved prompt text is exact. v4 ran from a clean, committed tree.
 
 **With more time:**
+
 1. **Run the held-out test split once,** after re-checking its 6 flagged FreshQA answers.
 2. **Do 2–3 repeat runs per version** and compare them question by question.
 3. **Have a human label about 20 verdicts** and report agreement with the judge.
@@ -128,6 +138,7 @@ The v3 and v4 rows use the v4 quote matcher. The baseline's verbatim and verifie
 I used Claude Code throughout: for the implementation, for a research sub-agent that surveyed open QA datasets, and for drafting reports. The transcripts are in [transcripts/](transcripts/), with API keys and email addresses redacted. The first ~20-minute session's transcript was lost locally.
 
 Where I directed or overrode it:
+
 - **I set the frame before any code.** I wrote the goals and time budget ([DESIGN.md](DESIGN.md)), the five eval dimensions ([EVAL_DIMENSIONS.md](EVAL_DIMENSIONS.md)) and the user-facing pipeline ([PIPELINE.md](PIPELINE.md)) myself.
 - **Reviewing the agent caught real bugs.** I found the 20k-character truncation in `read_pages`, which became v2 and the `deep_page` group. I logged the "salam aleykumov" chat reply in [BAD_RESPONSES.md](BAD_RESPONSES.md), which became the `nonsense` group and the v4 fix.
 - **Datasets were checked, not taken on trust.** Proposed sets were reviewed: MuSiQue was dropped for ungrammatical questions and CRAG for its size and non-commercial license. Stale gold answers were re-checked against live Wikipedia.
