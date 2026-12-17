@@ -6,6 +6,7 @@ Claude answers questions using live English Wikipedia through two tools, `search
 
 | Document | What it is |
 |---|---|
+| **[Video (~5 min)](https://youtu.be/JyBc1F5Axts)** | **Walkthrough of the design, a live demo, and the eval results.** |
 | **[WRITEUP.md](WRITEUP.md)** | **The design doc.** Prompt approach, eval design, results, iterations, limitations, and how I used AI. |
 | [evals/REPORT.md](evals/REPORT.md) | Full eval results: every version, per-group numbers, metric definitions. |
 | [evals/README.md](evals/README.md) | How the eval set is built, its sources, and how gold answers were reviewed. |

@@ -2,7 +2,7 @@
 
 **Model:** Claude Opus 5.5 (`claude-opus-5-5`, `medium` effort) for the agent. Claude Opus 5.5 for the judge.
 **Time spent:** about 6.5 hours of wall-clock time on 16 Dec 2026 (14:40–21:10), including the eval runs, writeup and slides. Roughly 2–2.5 hours of that was active back-and-forth with Claude Code, going by the transcript timestamps.
-**Video:** TODO link
+**Video (~5 min):** https://youtu.be/JyBc1F5Axts
 **Detailed numbers:** [evals/REPORT.md](evals/REPORT.md). **My starting notes:** [DESIGN.md](DESIGN.md), [EVAL_DIMENSIONS.md](EVAL_DIMENSIONS.md), [PIPELINE.md](PIPELINE.md), [BAD_RESPONSES.md](BAD_RESPONSES.md).
 
 ---
