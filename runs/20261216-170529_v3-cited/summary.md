@@ -6,16 +6,16 @@ dataset `evals/datasets/val.jsonl` (sha256 1455cd112ca2) · prompt sha256 47f724
 | bucket | n | pass | CRAG | verif | quote | evid | behav | tools | grnd | agent$ | judge$ | p50s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | no_search | 8 | 8/8 | +1.00 | – | – | – | 8/8 | 0.0 | – | 0.10 | 0.04 | 1.5 |
-| control | 8 | 8/8 | +1.00 | 5/8 | 100% | 6/8 | – | 2.0 | 92% | 0.37 | 0.29 | 6.5 |
-| freshness | 9 | 9/9 | +1.00 | 8/9 | 100% | 9/9 | 9/9 | 1.7 | 96% | 0.50 | 0.41 | 8.4 |
+| control | 8 | 8/8 | +1.00 | 8/8 | 100% | 6/8 | – | 2.0 | 92% | 0.37 | 0.29 | 6.5 |
+| freshness | 9 | 9/9 | +1.00 | 9/9 | 100% | 9/9 | 9/9 | 1.7 | 96% | 0.50 | 0.41 | 8.4 |
 | multihop | 10 | 10/10 | +1.00 | 7/10 | 100% | 7/8 | 6/10 | 1.3 | 86% | 0.41 | 0.32 | 7.0 |
 | fresh_multihop | 5 | 5/5 | +1.00 | 5/5 | 100% | 5/5 | 4/5 | 2.0 | 100% | 0.31 | 0.25 | 8.9 |
-| table_lookup | 5 | 5/5 | +1.00 | 4/5 | 93% | 5/5 | 4/5 | 1.8 | 98% | 0.18 | 0.16 | 6.6 |
+| table_lookup | 5 | 5/5 | +1.00 | 5/5 | 93% | 5/5 | 4/5 | 1.8 | 98% | 0.18 | 0.16 | 6.6 |
 | ambiguity | 8 | 8/8 | – | – | 100% | – | – | 0.8 | 100% | 0.19 | 0.15 | 4.2 |
-| deep_page | 6 | 5/6 | +0.67 | 4/6 | 100% | 5/6 | 5/6 | 1.8 | 96% | 0.36 | 0.29 | 8.9 |
+| deep_page | 6 | 5/6 | +0.67 | 5/6 | 100% | 5/6 | 5/6 | 1.8 | 96% | 0.36 | 0.29 | 8.9 |
 | abstention | 8 | 8/8 | – | – | 100% | – | 8/8 | 0.8 | 78% | 0.22 | 0.15 | 5.0 |
 | nonsense | 4 | 3/4 | – | – | 100% | – | 4/4 | 1.0 | 56% | 0.10 | 0.07 | 7.5 |
-| ALL | 71 | 69/71 | +0.96 | 33/43 | 99% | 37/41 | 48/55 | 1.3 | 91% | 2.74 | 2.13 | 6.6 |
+| ALL | 71 | 69/71 | +0.96 | 39/43 | 99% | 37/41 | 48/55 | 1.3 | 91% | 2.74 | 2.13 | 6.6 |
 
 **pass** = judge-panel majority (correct / acceptable disambiguation / proper abstention). **CRAG** = (correct − incorrect)/n on factual buckets. **verif** = correct AND backed by a Sources quote that occurs verbatim in the live cited article and contains the gold answer (deterministic; factual questions that need search). **quote** = share of Sources quotes found verbatim in the cited article. **evid** = gold answer appeared in some tool output (retrieval vs reasoning failure). **behav** = trace checks from `expect` (searched / no search / max tool calls). **tools** = tool calls per question. **grnd** = share of answer claims supported by retrieved text (grounding judge).
 

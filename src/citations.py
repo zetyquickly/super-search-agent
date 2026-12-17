@@ -65,17 +65,66 @@ def quote_in_article(quote: str, text: str) -> bool:
     return bool(frags) and all(f" {f} " in f" {text} " for f in frags)
 
 
-def gold_in(text_norm: str, gold_answers: list[str]) -> bool:
+STOPWORDS = {"of", "the", "a", "an", "in", "on", "at", "to", "and", "by", "is", "was"}
+
+
+def _tokens(text_norm: str) -> set[str]:
+    return set(re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", text_norm).split())   # 2976th -> 2976
+
+
+def _gold_parts(gold: str) -> list[tuple[str, bool]]:
+    """Split a gold answer into parts that must all be present: ("John Bevis, 1737") -> two parts.
+    Each part is (normalized text, looks_like_a_person_name)."""
+    gold = re.sub(r"\(.*?\)", " ", gold)                 # "1975 (film)" -> "1975"
+    out = []
+    for raw in re.split(r"\band\b|[,;]", gold):
+        words = raw.split()
+        name_like = (2 <= len(words) <= 4 and all(w[:1].isupper() for w in words)
+                     and not any(ch.isdigit() for ch in raw))
+        if (n := norm(raw)):
+            out.append((n, name_like))
+    return out
+
+
+def gold_match(text_norm: str, gold_answers: list[str], lenient: bool = False,
+               question: str = "") -> str | None:
+    """How a gold answer occurs in text: "exact" phrase, or (lenient) "tokens" = every content word
+    of every part present (dates/ordinals in any format), or "surname" = a person name matched by
+    its last word. None if no gold answer matches."""
+    padded = f" {text_norm} "
     for g in gold_answers:
-        g = re.sub(r"\(.*?\)", " ", g)                     # "1975 (film)" -> "1975"
-        parts = [norm(p) for p in re.split(r"\band\b|,(?=\s*[A-Z])", g)] if " and " in g else [norm(g)]
-        parts = [p for p in parts if p]
-        if parts and all(f" {p} " in f" {text_norm} " for p in parts):
-            return True
-    return False
+        g_ = re.sub(r"\(.*?\)", " ", g)
+        parts = [norm(x) for x in re.split(r"\band\b|,(?=\s*[A-Z])", g_)] if " and " in g_ else [norm(g_)]
+        parts = [x for x in parts if x]
+        if parts and all(f" {x} " in padded for x in parts):
+            return "exact"
+    if not lenient:
+        return None
+    toks = _tokens(text_norm)
+    q_toks = _tokens(norm(question))  # a surname already in the question proves nothing
+    for g in gold_answers:
+        parts, used_surname = _gold_parts(g), False
+        ok = bool(parts)
+        for text, name_like in parts:
+            content = [t for t in _tokens(text) if t not in STOPWORDS]
+            if content and all(t in toks for t in content):
+                continue
+            if name_like and text.split()[-1] in toks and text.split()[-1] not in q_toks:
+                used_surname = True
+                continue
+            ok = False
+            break
+        if ok:
+            return "surname" if used_surname else "tokens"
+    return None
 
 
-def verify(answer: str, gold_answers: list[str] | None = None) -> dict:
+def gold_in(text_norm: str, gold_answers: list[str], lenient: bool = False,
+            question: str = "") -> bool:
+    return gold_match(text_norm, gold_answers, lenient, question) is not None
+
+
+def verify(answer: str, gold_answers: list[str] | None = None, question: str = "") -> dict:
     sources = parse_sources(answer)
     checked = []
     for title, quote in sources:
@@ -87,7 +136,8 @@ def verify(answer: str, gold_answers: list[str] | None = None) -> dict:
                                                   or norm(quote) in article_cells(title))
         checked.append({"title": title, "quote": quote, "article_found": text is not None,
                         "too_short": too_short, "valid": valid,
-                        "has_gold": bool(gold_answers) and gold_in(norm(quote), gold_answers)})
+                        "has_gold": bool(gold_answers) and gold_in(norm(quote), gold_answers, lenient=True,
+                                                                     question=question)})
     valid = [c for c in checked if c["valid"]]
     return {
         "n_quotes": len(checked),
@@ -96,7 +146,12 @@ def verify(answer: str, gold_answers: list[str] | None = None) -> dict:
         # the gold answer appears in the verified quotes (parts of "A and B" may come from different quotes)
         # A short whole-cell quote ("Kensō Soai") can complete the evidence but never carry it alone.
         "supported": (any(len(norm(c["quote"]).split()) >= MIN_QUOTE_WORDS for c in valid)
-                      and gold_in(" ".join(norm(c["quote"]) for c in valid), gold_answers))
+                      and gold_in(" ".join(norm(c["quote"]) for c in valid), gold_answers, lenient=True,
+                                  question=question))
                      if gold_answers else None,
+        # how the gold answer was found in the verified quotes: exact / tokens / surname
+        "support_match": gold_match(" ".join(norm(c["quote"]) for c in valid), gold_answers, lenient=True,
+                                    question=question)
+                         if gold_answers and valid else None,
         "quotes": checked,
     }

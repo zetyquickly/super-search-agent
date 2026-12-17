@@ -160,8 +160,9 @@ def grade(items, traces, args, client) -> list[dict]:
     results: dict[str, dict] = {it["id"]: {"votes": {}, "grounding": {}} for it in items}
     citations = {}
     with ThreadPoolExecutor(args.concurrency) as pool:
-        futs = {pool.submit(verify, tr.get("answer", ""),
-                            it["gold_answers"] if GRADER_FOR_BUCKET[it["bucket"]] == "correctness" else None): it["id"]
+        futs = {pool.submit(safe_verify, tr.get("answer", ""),
+                            it["gold_answers"] if GRADER_FOR_BUCKET[it["bucket"]] == "correctness" else None,
+                            it["question"]): it["id"]
                 for it, tr in zip(items, traces) if not tr.get("error")}
         for fut in as_completed(futs):
             citations[futs[fut]] = fut.result()
@@ -219,6 +220,34 @@ def grade(items, traces, args, client) -> list[dict]:
             g["verified"] = bool(g["pass"]) and g["citations"]["supported"]
         grades.append(g)
     return grades
+
+
+def safe_verify(answer: str, gold, question: str = "") -> dict:
+    try:
+        return verify(answer, gold, question)
+    except Exception as e:  # network trouble must not sink a whole run
+        return {"n_quotes": 0, "n_valid": 0, "quote_validity": None, "supported": None,
+                "support_match": None, "quotes": [], "error": f"{type(e).__name__}: {e}"}
+
+
+def recheck(items, traces, grades: list[dict], args) -> list[dict]:
+    """Recompute the deterministic metrics (trace checks, citation verification) of a graded run,
+    keeping its judge verdicts: no model calls."""
+    by_id = {g["id"]: g for g in grades}
+    with ThreadPoolExecutor(args.concurrency) as pool:
+        futs = {pool.submit(safe_verify, tr.get("answer", ""),
+                            it["gold_answers"] if GRADER_FOR_BUCKET[it["bucket"]] == "correctness" else None,
+                            it["question"]): it
+                for it, tr in zip(items, traces) if not tr.get("error")}
+        for fut in as_completed(futs):
+            it = futs[fut]
+            g = by_id[it["id"]]
+            g["citations"] = fut.result()
+            g["checks"] = trace_checks(it, next(t for t in traces if t["id"] == it["id"]))
+            g["verified"] = (bool(g["pass"]) and g["citations"]["supported"]
+                             if g["citations"]["supported"] is not None
+                             and it["expect"].get("search") is not False else None)
+    return [by_id[it["id"]] for it in items if it["id"] in by_id]
 
 
 # ----------------------------------------------------------------- report
@@ -344,6 +373,8 @@ def main() -> None:
     p.add_argument("--concurrency", type=int, default=6)
     p.add_argument("--label", default="run")
     p.add_argument("--regrade", help="existing run dir: re-grade its traces without calling the agent")
+    p.add_argument("--recheck", help="existing run dir: recompute deterministic metrics only, "
+                                     "keeping its judge verdicts (free)")
     args = p.parse_args()
 
     ds_path = ROOT / args.dataset
@@ -359,6 +390,17 @@ def main() -> None:
         sys.exit("no items selected")
 
     client = anthropic.Anthropic(max_retries=6)
+    if args.recheck:
+        run_dir = Path(args.recheck)
+        saved = {t["id"]: t for t in map(json.loads, (run_dir / "traces.jsonl").open())}
+        old = [json.loads(l) for l in (run_dir / "grades.jsonl").open()]
+        items = [it for it in items if it["id"] in saved]
+        grades = recheck(items, [saved[it["id"]] for it in items], old, args)
+        with (run_dir / "grades.jsonl").open("w", encoding="utf-8") as f:
+            for g in grades:
+                f.write(json.dumps(g, ensure_ascii=False) + "\n")
+        write_report(run_dir, grades, json.loads((run_dir / "config.json").read_text()))
+        return
     if args.regrade:
         run_dir = Path(args.regrade)
         saved = {t["id"]: t for t in map(json.loads, (run_dir / "traces.jsonl").open())}

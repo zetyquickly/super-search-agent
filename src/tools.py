@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 import math
 import os
+import time
+import threading
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -39,14 +41,26 @@ class WikipediaBlocked(RuntimeError):
     pass
 
 
+# Wikimedia etiquette: few requests in flight, back off when told to (429/503 + Retry-After).
+_inflight = threading.BoundedSemaphore(2)
+MAX_RETRIES = 4
+
+
 def _get(params: dict) -> dict:
-    r = _client.get(API_URL, params={"format": "json", "formatversion": 2, **params})
-    if r.status_code == 403:
-        raise WikipediaBlocked(
-            "Wikipedia refused the request (403, robot policy). Set WIKIPEDIA_USER_AGENT in "
-            ".env to a User-Agent with contact info (see tools.py).")
-    r.raise_for_status()
-    return r.json()
+    for attempt in range(MAX_RETRIES + 1):
+        with _inflight:
+            r = _client.get(API_URL, params={"format": "json", "formatversion": 2, **params})
+        if r.status_code == 403:
+            raise WikipediaBlocked(
+                "Wikipedia refused the request (403, robot policy). Set WIKIPEDIA_USER_AGENT in "
+                ".env to a User-Agent with contact info (see tools.py).")
+        if r.status_code in (429, 503) and attempt < MAX_RETRIES:
+            retry_after = r.headers.get("Retry-After", "")
+            time.sleep(float(retry_after) if retry_after.isdigit() else 2 * 2 ** attempt)
+            continue
+        r.raise_for_status()
+        return r.json()
+    raise AssertionError("unreachable")
 
 
 def _clean_snippet(s: str) -> str:

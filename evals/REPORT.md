@@ -1,4 +1,4 @@
-# Eval report: current state (2026-12-16)
+# Eval report: current state (2026-12-16, v4)
 
 All results are on the **val** split, a 71-question development set. The held-out **test** split (30 questions) has not been run.
 
@@ -12,6 +12,7 @@ All results are on the **val** split, a 71-question development set. The held-ou
 | **v1** | `search_wikipedia`: top 5 results with lead excerpts. `read_pages`: plain text, **first 20k characters only**. | When to search, query phrasing, multi-hop, ambiguity, refusing to answer, inline `[Title]` citations, no chit-chat |
 | **v2** | `read_pages` reads the rendered article, so **infobox fields and tables** come through as text. Long pages return lead, table of contents, and the sections that best match `focus` (BM25) | v1 + flag ambiguity even when answering from memory + use `focus`, tables are available |
 | **v3** | Same as v2 | v2 + a **`Sources` block**: `- [Title] "verbatim quote"` copied from the tool output |
+| **v4** | Same as v2, plus Wikipedia request limiting (at most 2 requests in flight; backs off and retries on 429/503) | v3 + a top-level **`<no_chat>`** rule: greetings, small talk and gibberish get one fixed line and no search |
 
 ## 2. Eval set (`evals/`)
 
@@ -66,6 +67,12 @@ How the set was curated:
 - It fetches each cited article itself, from the rendered page (including tables and infobox) plus the plain-text extract. It does not reuse what the agent's tools returned.
 - Case, accents, punctuation and footnote markers are ignored. The words and their order must match.
 - Quotes must be at least 3 words. A shorter quote counts only if it is an entire table cell, and it can only add to a full-length quote, never carry the evidence alone.
+- **Matching the gold answer inside the verified quotes (v4)** tries three tests in order, and each answer records which one matched:
+  1. **exact:** the gold answer appears as a phrase.
+  2. **tokens:** every content word of every gold part appears, so dates in any format and ordinals stripped ("2976th" → "2976") still match.
+  3. **surname:** a person's name matched by its last word ("Halzen"). This is not allowed when the surname already appears in the question, so "Lawrence Washington" can't match on "Washington" in a question about George Washington.
+
+  The "evid" check, which looks for the gold answer in the long tool outputs, keeps the strict exact test.
 
 **Judges:**
 - **v1 runs:** a panel of Opus, Sonnet and Haiku 5.5. It was unanimous on 114 of 116 verdicts, and Opus was never outvoted.
@@ -107,7 +114,14 @@ Both sides get the same Sources instruction. The baseline has to quote from memo
 | Run | Quotes verbatim on Wikipedia | Correct and verified (of 43) |
 |---|---|---|
 | baseline + cited prompt | 18/51 (35%) | 4 |
-| **v3** | **122/123 (99%)** | **33** |
+| **v3** | **122/123 (99%)** | **39**; 33 with the stricter v3 matcher |
+
+Both runs were re-scored with the v4 matcher using `--recheck`, which reuses the saved judge verdicts at no cost. v3's 39 verified answers matched 33 exact, 4 on tokens and 2 on surname.
+
+v3's 4 unverified questions break down as:
+- 2 Bamboogle questions answered from memory without searching, so there are no quotes;
+- 1 FRAMES question whose gold answer is a full sentence;
+- 1 deep-page question; the remaining Panama Canal question failed the correctness judge, not the verifier.
 
 The baseline's 4 verified answers are famous sentences it reproduced from memory: Eiffel Tower, Titanic, the US president, and one SimpleQA item. The rest of its quotes were invented or paraphrased.
 
@@ -125,7 +139,16 @@ The baseline's 4 verified answers are famous sentences it reproduced from memory
 
 **v2 → v3:** correctness is unchanged and the quotes are now verifiable. Cost rose 18% and median time 0.6 s.
 
-### 4.4 Multi-hop behaviour (`runs/multihop_traces.md`)
+### 4.4 v4 check (`runs/20261216-181212_v4-check`, 18 questions)
+
+The set: all 4 nonsense inputs, a mix of normal questions, and v3's unverified questions.
+
+- **18/18 pass.**
+- **Nonsense 4/4.** Greetings and gibberish get the fixed line with 0 tool calls. The invented treaty is searched twice and reported as not found.
+- **The no-chat rule doesn't over-apply:** no_search, ambiguity and abstention questions are all answered normally.
+- **Verified 6/8.** The misses are the known memory-answered Bamboogle question and the full-sentence FRAMES gold answer.
+
+### 4.5 Multi-hop behaviour (`runs/multihop_traces.md`)
 
 - **19 genuine chains**, where a later call looks up an entity found in an earlier tool output: 5 in v1, 6 in v2, 8 in v3.
 - **Every fresh_multihop question chains properly.**
@@ -134,14 +157,11 @@ The baseline's 4 verified answers are famous sentences it reproduced from memory
 ## 5. Known limitations
 
 1. **The sanity tier is saturated.** The agent passes 97%, so further prompt changes need the citation tier or harder questions to show up.
-2. **The verifier undercounts.** 8 of v3's 10 unverified-but-correct answers are matching false negatives, not agent failures:
-   - date formats ("December 1991" vs "December 17, 1991");
-   - ordinals ("2976th");
-   - surname-only mentions ("Halzen");
-   - composite or full-sentence gold answers;
-   - a typo on Wikipedia itself ("Kerm Beyit").
+2. **The verifier still has residual limits.**
+   - Full-sentence gold answers (FRAMES) can't be matched by words.
+   - The surname rule could, in principle, accept a different person with the same surname.
 
-   The real `verif` for v3 is about 39–41 of 43.
+   Every answer records which test matched, so these can be audited.
 3. **The classic multihop group (Bamboogle) is probably in the model's training data.** The baseline scores 9/10 and most agent traces don't chain.
 4. **Every number comes from a single run.** Agent answers vary between runs, so differences of 1–2 questions per group are noise.
 5. **The single judge is also the agent's model.** The gold reference limits self-preference, but no human agreement check has been done yet.
@@ -151,8 +171,8 @@ The baseline's 4 verified answers are famous sentences it reproduced from memory
 
 ## 6. Planned next steps
 
-1. **Verifier:** match on word content (ordinals, date granularity, gold answers split on commas). Re-score v3 and the baseline with `--regrade`, reusing the saved judge verdicts.
-2. **Prompt:** add a line for greetings and gibberish (the "salam aleykumov" regression).
+1. ~~Verifier matching~~ and ~~the no-chat prompt~~: done in v4.
+2. **Full v4 run** on all 71 val questions, then repeat runs.
 3. **Questions:**
    - Replace Bamboogle with chains whose middle step is recent or obscure.
    - Add harder refusal cases: plausible false premises, and Wikipedia having related but insufficient information.
@@ -167,7 +187,8 @@ The baseline's 4 verified answers are famous sentences it reproduced from memory
 uv run python evals/build_dataset.py                                   # val split (71 items)
 uv run python src/evaluation.py --label v3                             # agent + Opus judge
 uv run python src/evaluation.py --label base --no-tools --prompt prompts_baseline_cited.jinja
-uv run python src/evaluation.py --regrade runs/<dir>                   # re-score saved traces
+uv run python src/evaluation.py --regrade runs/<dir>                   # re-score saved traces (calls judges)
+uv run python src/evaluation.py --recheck runs/<dir>                   # recompute deterministic metrics only (free)
 ```
 
 | Run | Directory |
