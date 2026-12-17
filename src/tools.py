@@ -29,12 +29,13 @@ API_URL = "https://en.wikipedia.org/w/api.php"
 # Requests without it are refused with 403.
 USER_AGENT = os.environ.get(
     "WIKIPEDIA_USER_AGENT",
-    "super-search-agent/0.1 (https://github.com/zetyquickly/super-search-agent)")
+    "super-search-agent/0.1 (https://github.com/zetyquickly/super-search-agent)",
+)
 HEADERS = {"User-Agent": f"{USER_AGENT} httpx/{httpx.__version__}"}
 
-SEARCH_LIMIT = 5          # results returned per search
-INTRO_CHARS = 600         # lead-section excerpt per search result
-PAGE_CHARS = 20_000       # budget per page in read_pages (~5k tokens)
+SEARCH_LIMIT = 5  # results returned per search
+INTRO_CHARS = 600  # lead-section excerpt per search result
+PAGE_CHARS = 20_000  # budget per page in read_pages (~5k tokens)
 MAX_PAGES_PER_READ = 3
 
 _client = httpx.Client(headers=HEADERS, timeout=20.0)
@@ -56,10 +57,11 @@ def _get(params: dict) -> dict:
         if r.status_code == 403:
             raise WikipediaBlocked(
                 "Wikipedia refused the request (403, robot policy). Set WIKIPEDIA_USER_AGENT in "
-                ".env to a User-Agent with contact info (see tools.py).")
+                ".env to a User-Agent with contact info (see tools.py)."
+            )
         if r.status_code in (429, 503) and attempt < MAX_RETRIES:
             retry_after = r.headers.get("Retry-After", "")
-            time.sleep(float(retry_after) if retry_after.isdigit() else 2 * 2 ** attempt)
+            time.sleep(float(retry_after) if retry_after.isdigit() else 2 * 2**attempt)
             continue
         r.raise_for_status()
         return r.json()
@@ -76,14 +78,29 @@ def _url(title: str) -> str:
 
 def search_wikipedia(query: str) -> str:
     """Full-text search; returns top titles with a match snippet and the article's lead excerpt."""
-    hits = _get({"action": "query", "list": "search", "srsearch": query,
-                 "srlimit": SEARCH_LIMIT, "srprop": "snippet"})["query"]["search"]
+    hits = _get(
+        {
+            "action": "query",
+            "list": "search",
+            "srsearch": query,
+            "srlimit": SEARCH_LIMIT,
+            "srprop": "snippet",
+        }
+    )["query"]["search"]
     if not hits:
         return f"No Wikipedia results for {query!r}. Try different keywords (entity names, not full questions)."
 
     titles = [h["title"] for h in hits]
-    pages = _get({"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1,
-                  "exlimit": "max", "titles": "|".join(titles)})["query"]["pages"]
+    pages = _get(
+        {
+            "action": "query",
+            "prop": "extracts",
+            "exintro": 1,
+            "explaintext": 1,
+            "exlimit": "max",
+            "titles": "|".join(titles),
+        }
+    )["query"]["pages"]
     intros = {p["title"]: (p.get("extract") or "").strip() for p in pages}
 
     out = []
@@ -91,9 +108,11 @@ def search_wikipedia(query: str) -> str:
         intro = intros.get(h["title"], "")
         if len(intro) > INTRO_CHARS:
             intro = intro[:INTRO_CHARS].rsplit(" ", 1)[0] + " …"
-        out.append(f"[{i}] {h['title']}\n"
-                   f"    match: {_clean_snippet(h['snippet'])}\n"
-                   f"    intro: {intro or '(no intro)'}")
+        out.append(
+            f"[{i}] {h['title']}\n"
+            f"    match: {_clean_snippet(h['snippet'])}\n"
+            f"    intro: {intro or '(no intro)'}"
+        )
     return "\n\n".join(out)
 
 
@@ -101,14 +120,39 @@ def search_wikipedia(query: str) -> str:
 # Articles come from action=parse (rendered HTML) instead of the plain-text extracts API,
 # because extracts drop infoboxes and tables (e.g. aircraft specifications, team rosters).
 
-LEAD_CHARS = 4_000        # cap for lead section incl. infobox when a page is too long
+LEAD_CHARS = 4_000  # cap for lead section incl. infobox when a page is too long
 TOC_CHARS = 1_500
-CHUNK_CHARS = 1_200       # body is split into chunks of about this size for focus ranking
-SKIP_SECTIONS = {"references", "notes", "external links", "further reading", "bibliography",
-                 "sources", "citations", "footnotes", "explanatory notes", "works cited"}
-_SKIP_CLASSES = ("mw-editsection", "navbox", "reflist", "mw-references-wrap", "references",
-                 "metadata", "noprint", "sistersitebox", "mw-empty-elt", "shortdescription",
-                 "sortkey", "mw-cite-backlink", "ambox", "mbox", "printfooter", "catlinks")
+CHUNK_CHARS = 1_200  # body is split into chunks of about this size for focus ranking
+SKIP_SECTIONS = {
+    "references",
+    "notes",
+    "external links",
+    "further reading",
+    "bibliography",
+    "sources",
+    "citations",
+    "footnotes",
+    "explanatory notes",
+    "works cited",
+}
+_SKIP_CLASSES = (
+    "mw-editsection",
+    "navbox",
+    "reflist",
+    "mw-references-wrap",
+    "references",
+    "metadata",
+    "noprint",
+    "sistersitebox",
+    "mw-empty-elt",
+    "shortdescription",
+    "sortkey",
+    "mw-cite-backlink",
+    "ambox",
+    "mbox",
+    "printfooter",
+    "catlinks",
+)
 _VOID = {"br", "img", "hr", "wbr", "meta", "link", "input", "col", "source", "area", "base"}
 _BLOCK_TAGS = {"p", "li", "dd", "dt", "figcaption", "blockquote", "div", "ul", "ol", "dl"}
 
@@ -121,16 +165,18 @@ class _HtmlToBlocks(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.blocks: list[tuple] = []
         self.stack: list[str] = []
-        self.skip_at: int | None = None          # stack depth where a skipped element began
-        self.buf: list[str] = []                 # current paragraph text
-        self.head: list[str] | None = None       # current heading text
+        self.skip_at: int | None = None  # stack depth where a skipped element began
+        self.buf: list[str] = []  # current paragraph text
+        self.head: list[str] | None = None  # current heading text
         self.head_level = 0
-        self.tables: list[dict] = []             # open tables (nested tables are flattened)
+        self.tables: list[dict] = []  # open tables (nested tables are flattened)
         self.cell: list[str] | None = None
 
     def _skip(self, tag: str, attrs: dict) -> bool:
         cls = attrs.get("class") or ""
-        if tag in ("style", "script") or "display:none" in (attrs.get("style") or "").replace(" ", ""):
+        if tag in ("style", "script") or "display:none" in (attrs.get("style") or "").replace(
+            " ", ""
+        ):
             return True
         if tag == "sup" and "reference" in cls:
             return True
@@ -162,8 +208,14 @@ class _HtmlToBlocks(HTMLParser):
             if self.tables:  # nested: keep collecting into the outer cell
                 return
             self._flush_para()
-            self.tables.append({"infobox": "infobox" in (attrs.get("class") or ""),
-                                "caption": [], "rows": [], "in_caption": False})
+            self.tables.append(
+                {
+                    "infobox": "infobox" in (attrs.get("class") or ""),
+                    "caption": [],
+                    "rows": [],
+                    "in_caption": False,
+                }
+            )
         elif self.tables and len(self.tables) == 1:
             t = self.tables[0]
             if tag == "tr":
@@ -206,7 +258,9 @@ class _HtmlToBlocks(HTMLParser):
             t = self.tables.pop()
             rows = [r for r in t["rows"] if any(c for c in r)]
             if rows:
-                self.blocks.append(("table", t["infobox"], " ".join("".join(t["caption"]).split()), rows))
+                self.blocks.append(
+                    ("table", t["infobox"], " ".join("".join(t["caption"]).split()), rows)
+                )
         elif tag in _BLOCK_TAGS and not self.tables:
             self._flush_para()
 
@@ -249,7 +303,7 @@ def _render_table(is_infobox: bool, caption: str, rows: list[list[str]]) -> list
 
 @dataclass
 class _Chunk:
-    section: str      # "Section > Subsection"
+    section: str  # "Section > Subsection"
     text: str
     order: int
 
@@ -287,8 +341,17 @@ def _split_rows(header: str | None, lines: list[str]) -> list[str]:
 
 @lru_cache(maxsize=64)
 def _fetch_article(title: str) -> _Article | None:
-    data = _get({"action": "parse", "page": title, "prop": "text", "redirects": 1,
-                 "disableeditsection": 1, "disabletoc": 1, "disablelimitreport": 1})
+    data = _get(
+        {
+            "action": "parse",
+            "page": title,
+            "prop": "text",
+            "redirects": 1,
+            "disableeditsection": 1,
+            "disabletoc": 1,
+            "disablelimitreport": 1,
+        }
+    )
     if "error" in data:
         return None
     parser = _HtmlToBlocks()
@@ -317,8 +380,11 @@ def _fetch_article(title: str) -> _Article | None:
         section = " > ".join(t for _, t in path)
         if b[0] == "table" and sum(len(x) for x in lines) > CHUNK_CHARS:
             header = lines[1] if len(lines) > 1 else None
-            texts = _split_rows(lines[0] + ("\n" + header if header else ""), lines[2:]) \
-                if header else _split_rows(None, lines)
+            texts = (
+                _split_rows(lines[0] + ("\n" + header if header else ""), lines[2:])
+                if header
+                else _split_rows(None, lines)
+            )
         else:
             texts = ["\n".join(lines)]
         for t in texts:
@@ -328,8 +394,10 @@ def _fetch_article(title: str) -> _Article | None:
     return _Article(data["parse"]["title"], "\n".join(lead_lines), chunks, toc)
 
 
-_STOP = set("a an and are as at be by for from has have in is it its of on or that the this to "
-            "was were what when where which who whom why how with did does do".split())
+_STOP = set(
+    "a an and are as at be by for from has have in is it its of on or that the this to "
+    "was were what when where which who whom why how with did does do".split()
+)
 
 
 def _terms(text: str) -> list[str]:
@@ -357,9 +425,14 @@ def _rank(chunks: list[_Chunk], focus: str) -> list[tuple[float, _Chunk]]:
     scored = []
     for c, d in zip(chunks, docs):
         tf = {t: d.count(t) for t in q}
-        s = sum(math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
-                * tf[t] * 2.2 / (tf[t] + 1.2 * (0.25 + 0.75 * len(d) / avg))
-                for t in q if tf[t])
+        s = sum(
+            math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+            * tf[t]
+            * 2.2
+            / (tf[t] + 1.2 * (0.25 + 0.75 * len(d) / avg))
+            for t in q
+            if tf[t]
+        )
         if s > 0:
             scored.append((s, c))
     return sorted(scored, key=lambda x: -x[0])
@@ -373,7 +446,8 @@ def _render_article(a: _Article, focus: str | None) -> tuple[str, bool]:
 
     lead = a.lead if len(a.lead) <= LEAD_CHARS else a.lead[:LEAD_CHARS] + " […]"
     toc = "Sections (chars): " + "; ".join(
-        f"{'  ' * (lvl - 2)}{h} ({n:,})" for lvl, h, n in a.toc if n or lvl == 2)
+        f"{'  ' * (lvl - 2)}{h} ({n:,})" for lvl, h, n in a.toc if n or lvl == 2
+    )
     toc = toc if len(toc) <= TOC_CHARS else toc[:TOC_CHARS] + " […]"
     budget = PAGE_CHARS - len(lead) - len(toc)
 
@@ -395,24 +469,30 @@ def _render_article(a: _Article, focus: str | None) -> tuple[str, bool]:
                 break
             picked.append(c)
             used += len(c.text)
-        mode = mode if focus else ("Showing the beginning of the article. Call read_pages again "
-                                   "with `focus` keywords to get other sections")
+        mode = (
+            mode
+            if focus
+            else (
+                "Showing the beginning of the article. Call read_pages again "
+                "with `focus` keywords to get other sections"
+            )
+        )
 
     picked.sort(key=lambda c: c.order)
     body, last_order, last_section = [], -1, None
     for c in picked:
         if c.order != last_order + 1:
-            skipped = sum(len(x.text) for x in a.chunks[last_order + 1:c.order])
+            skipped = sum(len(x.text) for x in a.chunks[last_order + 1 : c.order])
             body.append(f"[… {skipped:,} chars skipped …]")
         if c.section != last_section:
             body.append(f"== {c.section} ==")
             last_section = c.section
         body.append(c.text)
         last_order = c.order
-    rest = sum(len(x.text) for x in a.chunks[last_order + 1:])
+    rest = sum(len(x.text) for x in a.chunks[last_order + 1 :])
     if rest:
         body.append(f"[… {rest:,} chars skipped …]")
-    text = (f"{lead}\n\n{toc}\n\n[{mode}; {len(full):,} chars in total.]\n\n" + "\n".join(body))
+    text = f"{lead}\n\n{toc}\n\n[{mode}; {len(full):,} chars in total.]\n\n" + "\n".join(body)
     return text, False
 
 
@@ -422,8 +502,10 @@ def read_pages(titles: list[str], focus: str | None = None) -> str:
     for title in titles[:MAX_PAGES_PER_READ]:
         a = _fetch_article(title.strip())
         if a is None:
-            out.append(f'<page title="{title}" missing="true">\nPage not found; use an exact '
-                       f'title from search results.\n</page>')
+            out.append(
+                f'<page title="{title}" missing="true">\nPage not found; use an exact '
+                f"title from search results.\n</page>"
+            )
             continue
         text, complete = _render_article(a, (focus or "").strip() or None)
         attrs = f'title="{a.title}" url="{_url(a.title)}" chars="{len(a.full_text)}"'

@@ -18,20 +18,22 @@ from functools import lru_cache
 from tools import _fetch_article, _get
 
 SOURCE_LINE = re.compile(r'^\s*[-*•]?\s*\[([^\[\]]+)\]\s*[:–—-]?\s*["“](.+?)["”]\s*$', re.M)
-MIN_QUOTE_WORDS = 3  # shorter fragments ("Paris") prove nothing; infobox lines like "Attendance: 80,663" pass
+MIN_QUOTE_WORDS = (
+    3  # shorter fragments ("Paris") prove nothing; infobox lines like "Attendance: 80,663" pass
+)
 
 
 def norm(text: str) -> str:
     text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    text = re.sub(r"\[\d+\]|\[[a-z]\]", " ", text.casefold())   # footnote markers
+    text = re.sub(r"\[\d+\]|\[[a-z]\]", " ", text.casefold())  # footnote markers
     return " ".join(re.findall(r"[a-z0-9]+", text))
 
 
 def parse_sources(answer: str) -> list[tuple[str, str]]:
     """[(title, quote)] from the answer's Sources block (or anywhere, if no header)."""
     m = re.search(r"^\s*\**Sources\**\s*:?\s*\**\s*$|^\s*\**Sources\**\s*:", answer, re.M | re.I)
-    block = answer[m.start():] if m else answer
+    block = answer[m.start() :] if m else answer
     return [(t.strip(), q.strip()) for t, q in SOURCE_LINE.findall(block)]
 
 
@@ -51,8 +53,9 @@ def article_text(title: str) -> str | None:
     art = _fetch_article(title)
     if art is not None:
         parts.append(art.full_text)
-    pages = _get({"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1,
-                  "titles": title})["query"]["pages"]
+    pages = _get(
+        {"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1, "titles": title}
+    )["query"]["pages"]
     if pages and pages[0].get("extract"):
         parts.append(pages[0]["extract"])
     return norm("\n".join(parts)) if parts else None
@@ -69,32 +72,40 @@ STOPWORDS = {"of", "the", "a", "an", "in", "on", "at", "to", "and", "by", "is", 
 
 
 def _tokens(text_norm: str) -> set[str]:
-    return set(re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", text_norm).split())   # 2976th -> 2976
+    return set(re.sub(r"\b(\d+)(?:st|nd|rd|th)\b", r"\1", text_norm).split())  # 2976th -> 2976
 
 
 def _gold_parts(gold: str) -> list[tuple[str, bool]]:
     """Split a gold answer into parts that must all be present: ("John Bevis, 1737") -> two parts.
     Each part is (normalized text, looks_like_a_person_name)."""
-    gold = re.sub(r"\(.*?\)", " ", gold)                 # "1975 (film)" -> "1975"
+    gold = re.sub(r"\(.*?\)", " ", gold)  # "1975 (film)" -> "1975"
     out = []
     for raw in re.split(r"\band\b|[,;]", gold):
         words = raw.split()
-        name_like = (2 <= len(words) <= 4 and all(w[:1].isupper() for w in words)
-                     and not any(ch.isdigit() for ch in raw))
-        if (n := norm(raw)):
+        name_like = (
+            2 <= len(words) <= 4
+            and all(w[:1].isupper() for w in words)
+            and not any(ch.isdigit() for ch in raw)
+        )
+        if n := norm(raw):
             out.append((n, name_like))
     return out
 
 
-def gold_match(text_norm: str, gold_answers: list[str], lenient: bool = False,
-               question: str = "") -> str | None:
+def gold_match(
+    text_norm: str, gold_answers: list[str], lenient: bool = False, question: str = ""
+) -> str | None:
     """How a gold answer occurs in text: "exact" phrase, or (lenient) "tokens" = every content word
     of every part present (dates/ordinals in any format), or "surname" = a person name matched by
     its last word. None if no gold answer matches."""
     padded = f" {text_norm} "
     for g in gold_answers:
         g_ = re.sub(r"\(.*?\)", " ", g)
-        parts = [norm(x) for x in re.split(r"\band\b|,(?=\s*[A-Z])", g_)] if " and " in g_ else [norm(g_)]
+        parts = (
+            [norm(x) for x in re.split(r"\band\b|,(?=\s*[A-Z])", g_)]
+            if " and " in g_
+            else [norm(g_)]
+        )
         parts = [x for x in parts if x]
         if parts and all(f" {x} " in padded for x in parts):
             return "exact"
@@ -119,8 +130,9 @@ def gold_match(text_norm: str, gold_answers: list[str], lenient: bool = False,
     return None
 
 
-def gold_in(text_norm: str, gold_answers: list[str], lenient: bool = False,
-            question: str = "") -> bool:
+def gold_in(
+    text_norm: str, gold_answers: list[str], lenient: bool = False, question: str = ""
+) -> bool:
     return gold_match(text_norm, gold_answers, lenient, question) is not None
 
 
@@ -130,14 +142,25 @@ def verify(answer: str, gold_answers: list[str] | None = None, question: str = "
     for title, quote in sources:
         text = article_text(title)
         # Short quotes count only when they are an entire table cell or line ("Kensō Soai").
-        too_short = (len(norm(quote).split()) < MIN_QUOTE_WORDS
-                     and norm(quote) not in (article_cells(title) if text else frozenset()))
-        valid = bool(text) and not too_short and (quote_in_article(quote, text)
-                                                  or norm(quote) in article_cells(title))
-        checked.append({"title": title, "quote": quote, "article_found": text is not None,
-                        "too_short": too_short, "valid": valid,
-                        "has_gold": bool(gold_answers) and gold_in(norm(quote), gold_answers, lenient=True,
-                                                                     question=question)})
+        too_short = len(norm(quote).split()) < MIN_QUOTE_WORDS and norm(quote) not in (
+            article_cells(title) if text else frozenset()
+        )
+        valid = (
+            bool(text)
+            and not too_short
+            and (quote_in_article(quote, text) or norm(quote) in article_cells(title))
+        )
+        checked.append(
+            {
+                "title": title,
+                "quote": quote,
+                "article_found": text is not None,
+                "too_short": too_short,
+                "valid": valid,
+                "has_gold": bool(gold_answers)
+                and gold_in(norm(quote), gold_answers, lenient=True, question=question),
+            }
+        )
     valid = [c for c in checked if c["valid"]]
     return {
         "n_quotes": len(checked),
@@ -145,13 +168,29 @@ def verify(answer: str, gold_answers: list[str] | None = None, question: str = "
         "quote_validity": len(valid) / len(checked) if checked else None,
         # the gold answer appears in the verified quotes (parts of "A and B" may come from different quotes)
         # A short whole-cell quote ("Kensō Soai") can complete the evidence but never carry it alone.
-        "supported": (any(len(norm(c["quote"]).split()) >= MIN_QUOTE_WORDS for c in valid)
-                      and gold_in(" ".join(norm(c["quote"]) for c in valid), gold_answers, lenient=True,
-                                  question=question))
-                     if gold_answers else None,
+        "supported": (
+            (
+                any(len(norm(c["quote"]).split()) >= MIN_QUOTE_WORDS for c in valid)
+                and gold_in(
+                    " ".join(norm(c["quote"]) for c in valid),
+                    gold_answers,
+                    lenient=True,
+                    question=question,
+                )
+            )
+            if gold_answers
+            else None
+        ),
         # how the gold answer was found in the verified quotes: exact / tokens / surname
-        "support_match": gold_match(" ".join(norm(c["quote"]) for c in valid), gold_answers, lenient=True,
-                                    question=question)
-                         if gold_answers and valid else None,
+        "support_match": (
+            gold_match(
+                " ".join(norm(c["quote"]) for c in valid),
+                gold_answers,
+                lenient=True,
+                question=question,
+            )
+            if gold_answers and valid
+            else None
+        ),
         "quotes": checked,
     }

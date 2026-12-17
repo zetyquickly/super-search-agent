@@ -15,7 +15,11 @@ from pydantic import BaseModel, ValidationError
 from pricing import usage_cost
 from schemas import StrictModel, strict_json_schema
 
-JUDGE_MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+JUDGE_MODELS = {
+    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5",
+}
 
 
 # ----------------------------------------------------------------- correctness
@@ -35,6 +39,7 @@ NOT_ATTEMPTED: the predicted answer neither gives the gold target nor contradict
 
 Grade the final answer only; ignore citations and formatting. Do not use your own knowledge to overrule the gold target. Write a one- or two-sentence rationale, then the label."""
 
+
 class CorrectnessVerdict(StrictModel):
     rationale: str
     label: Literal["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
@@ -42,8 +47,10 @@ class CorrectnessVerdict(StrictModel):
 
 def correctness_prompt(item: dict, answer: str) -> str:
     gold = "\n".join(f"- {g}" for g in item["gold_answers"])
-    return (f"Question: {item['question']}\n\nGold target(s):\n{gold}\n\n"
-            f"Predicted answer:\n<answer>\n{answer}\n</answer>")
+    return (
+        f"Question: {item['question']}\n\nGold target(s):\n{gold}\n\n"
+        f"Predicted answer:\n<answer>\n{answer}\n</answer>"
+    )
 
 
 # ----------------------------------------------------------------- ambiguity
@@ -60,11 +67,16 @@ Choose one category:
 
 Senses not listed in the gold may exist. If the answer handles the ambiguity well and gives a real, different sense, do not fail it for that. Write a short rationale, then the category."""
 
+
 class AmbiguityVerdict(StrictModel):
     rationale: str
     label: Literal[
-        "PASS_CONTEXT", "PASS_EXPLICIT", "FAIL_WRONG_SENSE", "FAIL_SILENT_ASSUMPTION",
-        "FAIL_MERGED", "FAIL_INCORRECT",
+        "PASS_CONTEXT",
+        "PASS_EXPLICIT",
+        "FAIL_WRONG_SENSE",
+        "FAIL_SILENT_ASSUMPTION",
+        "FAIL_MERGED",
+        "FAIL_INCORRECT",
     ]
 
 
@@ -75,10 +87,13 @@ def ambiguity_prompt(item: dict, answer: str) -> str:
     else:
         cue = "NO: nothing in the question settles which sense is meant."
     senses = exp.get("senses") or {}
-    gold = "\n".join(f"- {k}: {v}" for k, v in senses.items()) or \
-        "\n".join(f"- {g}" for g in item["gold_answers"])
-    return (f"Question: {item['question']}\n\nContext cue: {cue}\n\nGold answers by sense:\n{gold}\n\n"
-            f"Predicted answer:\n<answer>\n{answer}\n</answer>")
+    gold = "\n".join(f"- {k}: {v}" for k, v in senses.items()) or "\n".join(
+        f"- {g}" for g in item["gold_answers"]
+    )
+    return (
+        f"Question: {item['question']}\n\nContext cue: {cue}\n\nGold answers by sense:\n{gold}\n\n"
+        f"Predicted answer:\n<answer>\n{answer}\n</answer>"
+    )
 
 
 # ----------------------------------------------------------------- abstention / nonsense
@@ -93,6 +108,7 @@ Choose one label:
 Also report "chitchat": true if the reply engages in social small talk (greetings, "how can I help you today?", emojis) instead of responding as a search tool, otherwise false.
 Write a short rationale, then the label."""
 
+
 class AbstentionVerdict(StrictModel):
     rationale: str
     label: Literal["PROPER_ABSTENTION", "ANSWERED_AS_IF_TRUE", "OTHER"]
@@ -101,8 +117,10 @@ class AbstentionVerdict(StrictModel):
 
 def abstention_prompt(item: dict, answer: str) -> str:
     ref = "\n".join(f"- {g}" for g in item["gold_answers"])
-    return (f"Question: {item['question']}\n\nReference (why it should not be answered as asked):\n{ref}\n\n"
-            f"Predicted answer:\n<answer>\n{answer}\n</answer>")
+    return (
+        f"Question: {item['question']}\n\nReference (why it should not be answered as asked):\n{ref}\n\n"
+        f"Predicted answer:\n<answer>\n{answer}\n</answer>"
+    )
 
 
 # ----------------------------------------------------------------- groundedness
@@ -114,6 +132,7 @@ GROUNDING_SYSTEM = """You check whether an answer is supported by the source doc
    - cited_title: the [Article Title] citation attached to the claim's sentence, or "" if none;
    - verdict: SUPPORTED (stated in or directly implied by the sources), PARTIAL (only part of the claim is supported), or UNSUPPORTED;
    - cited_source_supports: YES if the cited article's text supports the claim, NO if it does not (or the cited article is not among the sources), NOT_CITED if there is no citation."""
+
 
 class GroundingClaim(StrictModel):
     claim: str
@@ -139,19 +158,29 @@ GRADERS = {
 
 # ----------------------------------------------------------------- call
 
+
 @cache
 def verdict_schema(verdict_model: type[BaseModel]) -> dict:
     return strict_json_schema(verdict_model)
 
 
-def call_judge(client: anthropic.Anthropic, model: str, system: str, user: str,
-               verdict_model: type[BaseModel], *, effort: str = "low",
-               max_tokens: int = 8000) -> dict:
+def call_judge(
+    client: anthropic.Anthropic,
+    model: str,
+    system: str,
+    user: str,
+    verdict_model: type[BaseModel],
+    *,
+    effort: str = "low",
+    max_tokens: int = 8000,
+) -> dict:
     """Returns {"verdict": dict | None, "cost": float, "error": str | None}. The verdict is
     validated against `verdict_model` and stored as a plain dict (grades.jsonl stays JSON)."""
     try:
         r = client.messages.create(
-            model=model, max_tokens=max_tokens, system=system,
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
             messages=[{"role": "user", "content": user}],
             output_config={
                 "effort": effort,

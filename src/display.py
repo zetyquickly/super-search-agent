@@ -65,9 +65,15 @@ class LiveTrace:
 
     def header(self, question: str, label: str | None = None) -> None:
         console.print()
-        console.print(Panel(Text(question, style="bold"),
-                            title=f"[bold]{escape(label)}[/]" if label else None,
-                            title_align="left", border_style="cyan", padding=(0, 1)))
+        console.print(
+            Panel(
+                Text(question, style="bold"),
+                title=f"[bold]{escape(label)}[/]" if label else None,
+                title_align="left",
+                border_style="cyan",
+                padding=(0, 1),
+            )
+        )
 
     def __call__(self, event: str, data: dict) -> None:
         getattr(self, "_on_" + event)(**data)
@@ -82,8 +88,15 @@ class LiveTrace:
         note = "" if tools_allowed else " · tool limit reached, answering"
         self._spin(f"step {round} · {model} thinking…{note}")
 
-    def _on_model_done(self, round: int, seconds: float, updates: list[str],
-                       fallbacks: list[str], stop_reason: str, n_tool_calls: int) -> None:
+    def _on_model_done(
+        self,
+        round: int,
+        seconds: float,
+        updates: list[str],
+        fallbacks: list[str],
+        stop_reason: str,
+        n_tool_calls: int,
+    ) -> None:
         self._status.stop()
         what = _plural(n_tool_calls, "tool call") if n_tool_calls else stop_reason
         console.print(f"[bold magenta]●[/] [bold]step {round}[/] [dim]· {seconds:.1f}s · {what}[/]")
@@ -95,11 +108,16 @@ class LiveTrace:
     def _on_tool_start(self, name: str, input: dict) -> None:
         self._spin(f"{ICON.get(name, '🔧')} {name} {_tool_arg(name, input)}")
 
-    def _on_tool_done(self, name: str, input: dict, output: str, is_error: bool,
-                      seconds: float) -> None:
+    def _on_tool_done(
+        self, name: str, input: dict, output: str, is_error: bool, seconds: float
+    ) -> None:
         self._status.stop()
-        console.print(_row(f"[dim]├─[/] {ICON.get(name, '🔧')} ",
-                           f"[bold cyan]{name}[/] {_tool_arg(name, input)} [dim]{seconds:.1f}s[/]"))
+        console.print(
+            _row(
+                f"[dim]├─[/] {ICON.get(name, '🔧')} ",
+                f"[bold cyan]{name}[/] {_tool_arg(name, input)} [dim]{seconds:.1f}s[/]",
+            )
+        )
         console.print(_row("[dim]│[/]     ", f"[dim]{_tool_summary(name, output, is_error)}[/]"))
         if self.verbose:
             excerpt = output[:600] + ("…" if len(output) > 600 else "")
@@ -110,15 +128,27 @@ class LiveTrace:
     def result(self, r) -> None:
         n_search = sum(c.name == "search_wikipedia" for c in r.tool_calls)
         n_read = sum(c.name == "read_pages" for c in r.tool_calls)
-        console.print("[dim]╰─[/] [bold red]✗ refused[/]" if r.stop_reason == "refusal"
-                      else "[dim]╰─[/] [bold green]✓ answer[/]")
-        used = (f"[green]search used: yes[/] [dim]({_plural(n_search, 'search', 'searches')}, "
-                f"{_plural(n_read, 'page read')})[/]" if r.searched
-                else "[yellow]search used: no[/] [dim](answered from model knowledge)[/]")
+        console.print(
+            "[dim]╰─[/] [bold red]✗ refused[/]"
+            if r.stop_reason == "refusal"
+            else "[dim]╰─[/] [bold green]✓ answer[/]"
+        )
+        used = (
+            f"[green]search used: yes[/] [dim]({_plural(n_search, 'search', 'searches')}, "
+            f"{_plural(n_read, 'page read')})[/]"
+            if r.searched
+            else "[yellow]search used: no[/] [dim](answered from model knowledge)[/]"
+        )
         stats = Text.from_markup(
             f"{used}\n[dim]{r.model} · {_plural(r.model_calls, 'model call')} · {r.seconds:.1f}s · "
-            f"{r.input_tokens + r.cache_write_tokens + r.cache_read_tokens:,} in ({r.cache_read_tokens:,} cached) / {r.output_tokens:,} out tokens · ${r.cost_usd:.3f} · stop={r.stop_reason}[/]")
-        console.print(Panel(Group(Markdown(r.answer or "_(empty answer)_"), Text(), stats),
-                            title="[bold]Answer[/]", title_align="left",
-                            border_style="green" if r.stop_reason == "end_turn" else "yellow",
-                            padding=(0, 1)))
+            f"{r.input_tokens + r.cache_write_tokens + r.cache_read_tokens:,} in ({r.cache_read_tokens:,} cached) / {r.output_tokens:,} out tokens · ${r.cost_usd:.3f} · stop={r.stop_reason}[/]"
+        )
+        console.print(
+            Panel(
+                Group(Markdown(r.answer or "_(empty answer)_"), Text(), stats),
+                title="[bold]Answer[/]",
+                title_align="left",
+                border_style="green" if r.stop_reason == "end_turn" else "yellow",
+                padding=(0, 1),
+            )
+        )

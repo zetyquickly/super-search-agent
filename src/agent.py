@@ -34,8 +34,9 @@ PROGRESS_UPDATE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-
 
 EventSink = Callable[[str, dict], None]
 
-_jinja = Environment(loader=FileSystemLoader(SRC), undefined=StrictUndefined,
-                     keep_trailing_newline=True)
+_jinja = Environment(
+    loader=FileSystemLoader(SRC), undefined=StrictUndefined, keep_trailing_newline=True
+)
 
 
 def render_system_prompt(template: str = "prompts.jinja", **kw) -> str:
@@ -59,7 +60,7 @@ class AgentResult:
     tool_calls: list[ToolCall] = field(default_factory=list)
     stop_reason: str | None = None
     model: str = ""
-    input_tokens: int = 0          # uncached input only
+    input_tokens: int = 0  # uncached input only
     output_tokens: int = 0
     cache_write_tokens: int = 0
     cache_read_tokens: int = 0
@@ -73,10 +74,17 @@ class AgentResult:
         return bool(self.tool_calls)
 
 
-def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
-              system: str | None = None, client: anthropic.Anthropic | None = None,
-              max_tool_rounds: int = MAX_TOOL_ROUNDS,
-              on_event: EventSink | None = None, use_tools: bool = True) -> AgentResult:
+def run_agent(
+    question: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    effort: str = DEFAULT_EFFORT,
+    system: str | None = None,
+    client: anthropic.Anthropic | None = None,
+    max_tool_rounds: int = MAX_TOOL_ROUNDS,
+    on_event: EventSink | None = None,
+    use_tools: bool = True,
+) -> AgentResult:
     """Run the tool loop. on_event(name, data) receives model_start / model_done /
     tool_start / tool_done events for live display."""
     client = client or anthropic.Anthropic()
@@ -97,10 +105,15 @@ def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAUL
     for round_ in range(max_tool_rounds + 1):
         # On the last round, take tools away so the model must answer with what it has.
         last = round_ == max_tool_rounds
-        emit("model_start", {"round": round_ + 1, "model": model,
-                             "tools_allowed": use_tools and not last})
-        tool_args = ({"tools": TOOLS, "tool_choice": {"type": "none"} if last else {"type": "auto"}}
-                     if use_tools else {})
+        emit(
+            "model_start",
+            {"round": round_ + 1, "model": model, "tools_allowed": use_tools and not last},
+        )
+        tool_args = (
+            {"tools": TOOLS, "tool_choice": {"type": "none"} if last else {"type": "auto"}}
+            if use_tools
+            else {}
+        )
         t = time.perf_counter()
         response = client.beta.messages.create(
             model=model,
@@ -127,16 +140,29 @@ def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAUL
         result.model = response.model
         messages.append({"role": "assistant", "content": response.content})
 
-        updates = [b.thinking.strip() for b in response.content
-                   if b.type == "thinking" and b.thinking.strip()]
+        updates = [
+            b.thinking.strip()
+            for b in response.content
+            if b.type == "thinking" and b.thinking.strip()
+        ]
         result.progress_updates += updates
-        fallbacks = [f"{b.from_.model} declined; {b.to.model} continued"
-                     for b in response.content if b.type == "fallback"]
+        fallbacks = [
+            f"{b.from_.model} declined; {b.to.model} continued"
+            for b in response.content
+            if b.type == "fallback"
+        ]
         tool_uses = [b for b in response.content if b.type == "tool_use"]
-        emit("model_done", {"round": round_ + 1, "seconds": time.perf_counter() - t,
-                            "updates": updates, "fallbacks": fallbacks,
-                            "stop_reason": response.stop_reason,
-                            "n_tool_calls": len(tool_uses)})
+        emit(
+            "model_done",
+            {
+                "round": round_ + 1,
+                "seconds": time.perf_counter() - t,
+                "updates": updates,
+                "fallbacks": fallbacks,
+                "stop_reason": response.stop_reason,
+                "n_tool_calls": len(tool_uses),
+            },
+        )
 
         if response.stop_reason != "tool_use":
             break
@@ -146,12 +172,19 @@ def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAUL
             emit("tool_start", {"name": block.name, "input": dict(block.input)})
             t = time.perf_counter()
             output, is_error = run_tool(block.name, block.input)
-            call = ToolCall(block.name, dict(block.input), output, is_error,
-                            time.perf_counter() - t)
+            call = ToolCall(
+                block.name, dict(block.input), output, is_error, time.perf_counter() - t
+            )
             result.tool_calls.append(call)
             emit("tool_done", asdict(call))
-            tool_results.append({"type": "tool_result", "tool_use_id": block.id,
-                                 "content": output, "is_error": is_error})
+            tool_results.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": output,
+                    "is_error": is_error,
+                }
+            )
         # All results for one assistant turn go back in a single user message.
         messages.append({"role": "user", "content": tool_results})
 
@@ -171,9 +204,15 @@ DEMO_QUESTIONS = [
     ("no search needed", "What is the capital of Australia?"),
     ("freshness", "Who is the current Secretary-General of the United Nations?"),
     ("disambiguation", "What's Mercury's orbital period?"),
-    ("multi-hop", "Who directed the film that won Best Picture at the most recent Academy "
-                  "Awards, and in which city were they born?"),
-    ("abstention", "What did Marie Curie eat for breakfast on the day she won her first Nobel Prize?"),
+    (
+        "multi-hop",
+        "Who directed the film that won Best Picture at the most recent Academy "
+        "Awards, and in which city were they born?",
+    ),
+    (
+        "abstention",
+        "What did Marie Curie eat for breakfast on the day she won her first Nobel Prize?",
+    ),
 ]
 
 
@@ -182,8 +221,9 @@ def main() -> None:
     p.add_argument("question", nargs="*", help="question to ask (omit for interactive mode)")
     p.add_argument("--demo", action="store_true", help="run the sample questions")
     p.add_argument("--model", default=DEFAULT_MODEL)
-    p.add_argument("--effort", default=DEFAULT_EFFORT,
-                   choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument(
+        "--effort", default=DEFAULT_EFFORT, choices=["low", "medium", "high", "xhigh", "max"]
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="show tool outputs")
     args = p.parse_args()
 
@@ -192,8 +232,9 @@ def main() -> None:
 
     def ask(q: str, label: str | None = None) -> None:
         trace.header(q, label)
-        trace.result(run_agent(q, model=args.model, effort=args.effort, client=client,
-                               on_event=trace))
+        trace.result(
+            run_agent(q, model=args.model, effort=args.effort, client=client, on_event=trace)
+        )
 
     if args.demo:
         for label, q in DEMO_QUESTIONS:
@@ -201,7 +242,9 @@ def main() -> None:
     elif args.question:
         ask(" ".join(args.question))
     else:
-        console.print("[bold]Ask a question about anything on Wikipedia[/] [dim](Ctrl-D to quit)[/]")
+        console.print(
+            "[bold]Ask a question about anything on Wikipedia[/] [dim](Ctrl-D to quit)[/]"
+        )
         while True:
             try:
                 q = input("\n> ").strip()
