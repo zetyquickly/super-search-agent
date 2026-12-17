@@ -91,6 +91,7 @@ How the set was curated:
 | baseline (no tools) | 71 | 43 | +0.47 | 0.41 | 0.38 | 2.8 |
 | **v2** | 71 | **69** | **+0.96** | 2.32 | 1.91 | 6.0 |
 | **v3** | 71 | **69** | **+0.96** | 2.74 | 2.13 | 6.6 |
+| **v4** | 71 | **69** | **+0.96** | 2.70 | 2.19 | 5.9 |
 
 Per group, v3 against the baseline on 71 questions:
 
@@ -115,6 +116,7 @@ Both sides get the same Sources instruction. The baseline has to quote from memo
 |---|---|---|
 | baseline + cited prompt | 18/51 (35%) | 4 |
 | **v3** | **122/123 (99%)** | **39**; 33 with the stricter v3 matcher |
+| **v4** | 99% | **38** |
 
 Both runs were re-scored with the v4 matcher using `--recheck`, which reuses the saved judge verdicts at no cost. v3's 39 verified answers matched 33 exact, 4 on tokens and 2 on surname.
 
@@ -148,7 +150,23 @@ The set: all 4 nonsense inputs, a mix of normal questions, and v3's unverified q
 - **The no-chat rule doesn't over-apply:** no_search, ambiguity and abstention questions are all answered normally.
 - **Verified 6/8.** The misses are the known memory-answered Bamboogle question and the full-sentence FRAMES gold answer.
 
-### 4.5 Multi-hop behaviour (`runs/multihop_traces.md`)
+### 4.5 Full v4 run (`runs/20261216-181342_v4`, commit `cf03882`, clean tree)
+
+**69/71 correct, CRAG +0.96, verified 38/43, nonsense 4/4.** This is statistically the same as v3, with the chit-chat fix confirmed.
+
+**v3 → v4 changes:**
+- **Fixed:** `nonsense-01` ("salam aleykumov").
+- **Broke:** `ambiguity-02`, a real agent error. It answered from memory with no search and gave the right °C but a wrong K (673.88 instead of 629.88).
+- **3 verified-by-quote flips,** all run-to-run variation:
+  - Berber year: the quotes didn't contain the year this time.
+  - Bamboogle Washington question: the agent searched this time, so it became verified.
+  - Jaulín: the infobox quote `"• Total: 305"` is too short to carry the evidence alone.
+
+The Jaulín case shows the short-quote rule is too strict for infobox label–value lines.
+
+**Takeaway:** a single run of 71 questions moves by about ±2 between runs.
+
+### 4.6 Multi-hop behaviour (`runs/multihop_traces.md`)
 
 - **19 genuine chains**, where a later call looks up an entity found in an earlier tool output: 5 in v1, 6 in v2, 8 in v3.
 - **Every fresh_multihop question chains properly.**
