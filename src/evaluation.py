@@ -30,8 +30,9 @@ from rich.table import Table
 
 from agent import DEFAULT_EFFORT, DEFAULT_MODEL, render_system_prompt, run_agent
 from citations import gold_in, norm, verify
-from judges import (GRADERS, GROUNDING_SCHEMA, GROUNDING_SYSTEM, JUDGE_MODELS, call_judge,
+from judges import (GRADERS, GROUNDING_SYSTEM, JUDGE_MODELS, GroundingVerdict, call_judge,
                     grounding_prompt)
+from schemas import load_items
 
 ROOT = Path(__file__).parent.parent
 console = Console(highlight=False)
@@ -144,18 +145,18 @@ def run_items(items, args, run_dir: Path, client) -> list[dict]:
 def grade(items, traces, args, client) -> list[dict]:
     judges = [JUDGE_MODELS[j] for j in args.judges.split(",")]
     gjudges = [JUDGE_MODELS[j] for j in args.ground_judges.split(",")] if args.ground_judges else []
-    jobs = []  # (item_id, kind, model, system, user, schema)
+    jobs = []  # (item_id, kind, model, system, user, verdict_model)
     for it, tr in zip(items, traces):
         if tr.get("error"):
             continue
         kind = GRADER_FOR_BUCKET[it["bucket"]]
-        system, schema, make = GRADERS[kind]
+        system, verdict_model, make = GRADERS[kind]
         for m in judges:
-            jobs.append((it["id"], kind, m, system, make(it, tr["answer"]), schema))
+            jobs.append((it["id"], kind, m, system, make(it, tr["answer"]), verdict_model))
         if tr["tool_calls"] and gjudges:
             user = grounding_prompt(tr["answer"], grounding_sources(tr))
             for m in gjudges:
-                jobs.append((it["id"], "grounding", m, GROUNDING_SYSTEM, user, GROUNDING_SCHEMA))
+                jobs.append((it["id"], "grounding", m, GROUNDING_SYSTEM, user, GroundingVerdict))
 
     results: dict[str, dict] = {it["id"]: {"votes": {}, "grounding": {}} for it in items}
     citations = {}
@@ -378,7 +379,7 @@ def main() -> None:
     args = p.parse_args()
 
     ds_path = ROOT / args.dataset
-    items = [json.loads(l) for l in ds_path.open(encoding="utf-8")]
+    items = load_items(ds_path)
     if args.buckets:
         items = [it for it in items if it["bucket"] in args.buckets.split(",")]
     if args.exclude_source:

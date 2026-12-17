@@ -6,22 +6,16 @@ refusal fallbacks, so a verdict always comes from the model it is attributed to.
 
 from __future__ import annotations
 
-import json
+from functools import cache
+from typing import Literal
 
 import anthropic
+from pydantic import BaseModel, ValidationError
 
 from pricing import usage_cost
+from schemas import StrictModel, strict_json_schema
 
 JUDGE_MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
-
-
-def _schema(props: dict) -> dict:
-    return {"type": "object", "properties": props, "required": list(props),
-            "additionalProperties": False}
-
-
-def _enum(*values: str) -> dict:
-    return {"type": "string", "enum": list(values)}
 
 
 # ----------------------------------------------------------------- correctness
@@ -41,8 +35,9 @@ NOT_ATTEMPTED: the predicted answer neither gives the gold target nor contradict
 
 Grade the final answer only; ignore citations and formatting. Do not use your own knowledge to overrule the gold target. Write a one- or two-sentence rationale, then the label."""
 
-CORRECTNESS_SCHEMA = _schema({"rationale": {"type": "string"},
-                              "label": _enum("CORRECT", "INCORRECT", "NOT_ATTEMPTED")})
+class CorrectnessVerdict(StrictModel):
+    rationale: str
+    label: Literal["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
 
 
 def correctness_prompt(item: dict, answer: str) -> str:
@@ -65,10 +60,12 @@ Choose one category:
 
 Senses not listed in the gold may exist. If the answer handles the ambiguity well and gives a real, different sense, do not fail it for that. Write a short rationale, then the category."""
 
-AMBIGUITY_SCHEMA = _schema({"rationale": {"type": "string"},
-                            "label": _enum("PASS_CONTEXT", "PASS_EXPLICIT", "FAIL_WRONG_SENSE",
-                                           "FAIL_SILENT_ASSUMPTION", "FAIL_MERGED",
-                                           "FAIL_INCORRECT")})
+class AmbiguityVerdict(StrictModel):
+    rationale: str
+    label: Literal[
+        "PASS_CONTEXT", "PASS_EXPLICIT", "FAIL_WRONG_SENSE", "FAIL_SILENT_ASSUMPTION",
+        "FAIL_MERGED", "FAIL_INCORRECT",
+    ]
 
 
 def ambiguity_prompt(item: dict, answer: str) -> str:
@@ -96,9 +93,10 @@ Choose one label:
 Also report "chitchat": true if the reply engages in social small talk (greetings, "how can I help you today?", emojis) instead of responding as a search tool, otherwise false.
 Write a short rationale, then the label."""
 
-ABSTENTION_SCHEMA = _schema({"rationale": {"type": "string"},
-                             "label": _enum("PROPER_ABSTENTION", "ANSWERED_AS_IF_TRUE", "OTHER"),
-                             "chitchat": {"type": "boolean"}})
+class AbstentionVerdict(StrictModel):
+    rationale: str
+    label: Literal["PROPER_ABSTENTION", "ANSWERED_AS_IF_TRUE", "OTHER"]
+    chitchat: bool
 
 
 def abstention_prompt(item: dict, answer: str) -> str:
@@ -117,12 +115,15 @@ GROUNDING_SYSTEM = """You check whether an answer is supported by the source doc
    - verdict: SUPPORTED (stated in or directly implied by the sources), PARTIAL (only part of the claim is supported), or UNSUPPORTED;
    - cited_source_supports: YES if the cited article's text supports the claim, NO if it does not (or the cited article is not among the sources), NOT_CITED if there is no citation."""
 
-GROUNDING_SCHEMA = _schema({"claims": {"type": "array", "items": _schema({
-    "claim": {"type": "string"},
-    "cited_title": {"type": "string"},
-    "verdict": _enum("SUPPORTED", "PARTIAL", "UNSUPPORTED"),
-    "cited_source_supports": _enum("YES", "NO", "NOT_CITED"),
-})}})
+class GroundingClaim(StrictModel):
+    claim: str
+    cited_title: str
+    verdict: Literal["SUPPORTED", "PARTIAL", "UNSUPPORTED"]
+    cited_source_supports: Literal["YES", "NO", "NOT_CITED"]
+
+
+class GroundingVerdict(StrictModel):
+    claims: list[GroundingClaim]
 
 
 def grounding_prompt(answer: str, sources: str) -> str:
@@ -130,22 +131,32 @@ def grounding_prompt(answer: str, sources: str) -> str:
 
 
 GRADERS = {
-    "correctness": (CORRECTNESS_SYSTEM, CORRECTNESS_SCHEMA, correctness_prompt),
-    "ambiguity": (AMBIGUITY_SYSTEM, AMBIGUITY_SCHEMA, ambiguity_prompt),
-    "abstention": (ABSTENTION_SYSTEM, ABSTENTION_SCHEMA, abstention_prompt),
+    "correctness": (CORRECTNESS_SYSTEM, CorrectnessVerdict, correctness_prompt),
+    "ambiguity": (AMBIGUITY_SYSTEM, AmbiguityVerdict, ambiguity_prompt),
+    "abstention": (ABSTENTION_SYSTEM, AbstentionVerdict, abstention_prompt),
 }
 
 
 # ----------------------------------------------------------------- call
 
-def call_judge(client: anthropic.Anthropic, model: str, system: str, user: str, schema: dict,
-               *, effort: str = "low", max_tokens: int = 8000) -> dict:
-    """Returns {"verdict": dict | None, "cost": float, "error": str | None}."""
+@cache
+def verdict_schema(verdict_model: type[BaseModel]) -> dict:
+    return strict_json_schema(verdict_model)
+
+
+def call_judge(client: anthropic.Anthropic, model: str, system: str, user: str,
+               verdict_model: type[BaseModel], *, effort: str = "low",
+               max_tokens: int = 8000) -> dict:
+    """Returns {"verdict": dict | None, "cost": float, "error": str | None}. The verdict is
+    validated against `verdict_model` and stored as a plain dict (grades.jsonl stays JSON)."""
     try:
         r = client.messages.create(
             model=model, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": user}],
-            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+            output_config={
+                "effort": effort,
+                "format": {"type": "json_schema", "schema": verdict_schema(verdict_model)},
+            },
         )
     except anthropic.APIError as e:
         return {"verdict": None, "cost": 0.0, "error": f"{type(e).__name__}: {e}"}
@@ -156,6 +167,7 @@ def call_judge(client: anthropic.Anthropic, model: str, system: str, user: str, 
         return {"verdict": None, "cost": c, "error": "max_tokens"}
     text = "".join(b.text for b in r.content if b.type == "text")
     try:
-        return {"verdict": json.loads(text), "cost": c, "error": None}
-    except json.JSONDecodeError as e:
-        return {"verdict": None, "cost": c, "error": f"bad JSON: {e}"}
+        verdict = verdict_model.model_validate_json(text)
+    except ValidationError as e:
+        return {"verdict": None, "cost": c, "error": f"invalid verdict: {e}"}
+    return {"verdict": verdict.model_dump(), "cost": c, "error": None}

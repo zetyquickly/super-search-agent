@@ -16,6 +16,9 @@ from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
+from pydantic import Field, ValidationError
+
+from schemas import StrictModel, strict_json_schema
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 
@@ -432,6 +435,19 @@ def read_pages(titles: list[str], focus: str | None = None) -> str:
     return "\n\n".join(out)
 
 
+class SearchWikipediaInput(StrictModel):
+    query: str = Field(description="Keywords or an article title.")
+
+
+class ReadPagesInput(StrictModel):
+    titles: list[str] = Field(description="Exact article titles.")
+    focus: str | None = Field(
+        None,
+        description="Keywords describing the information you are looking for; used to pick "
+        "sections of long articles.",
+    )
+
+
 TOOLS = [
     {
         "name": "search_wikipedia",
@@ -443,14 +459,7 @@ TOOLS = [
             "orbit', '1921 Nobel Prize in Physics'), not full sentences. Use read_pages to get "
             "an article's full text when the lead excerpt is not enough."
         ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Keywords or an article title."}
-            },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
+        "input_schema": strict_json_schema(SearchWikipediaInput),
         "strict": True,
     },
     {
@@ -465,34 +474,28 @@ TOOLS = [
             "keywords you need (e.g. 'lifts east west legs contract', 'roster jersey number'); if "
             "the answer is not in the returned parts, call again with different focus keywords."
         ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "titles": {"type": "array", "items": {"type": "string"},
-                           "description": "Exact article titles."},
-                "focus": {"type": "string",
-                          "description": "Keywords describing the information you are looking "
-                                         "for; used to pick sections of long articles."},
-            },
-            "required": ["titles"],
-            "additionalProperties": False,
-        },
+        "input_schema": strict_json_schema(ReadPagesInput),
         "strict": True,
     },
 ]
 
 HANDLERS = {
-    "search_wikipedia": lambda inp: search_wikipedia(inp["query"]),
-    "read_pages": lambda inp: read_pages(inp["titles"], inp.get("focus")),
+    "search_wikipedia": (SearchWikipediaInput, lambda a: search_wikipedia(a.query)),
+    "read_pages": (ReadPagesInput, lambda a: read_pages(a.titles, a.focus)),
 }
 
 
 def run_tool(name: str, tool_input: dict) -> tuple[str, bool]:
-    """Execute a tool; returns (content, is_error)."""
-    try:
-        return HANDLERS[name](tool_input), False
-    except KeyError:
+    """Validate the model's input and execute a tool; returns (content, is_error)."""
+    if name not in HANDLERS:
         return f"Unknown tool: {name}", True
+    input_model, handler = HANDLERS[name]
+    try:
+        args = input_model.model_validate(tool_input)
+    except ValidationError as e:
+        return f"Invalid input for {name}: {e}", True
+    try:
+        return handler(args), False
     except WikipediaBlocked as e:
         return str(e), True
     except httpx.HTTPError as e:
