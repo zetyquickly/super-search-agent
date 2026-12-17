@@ -1,0 +1,85 @@
+{
+  "split": "test",
+  "seed": 20261216,
+  "n_items": 30,
+  "counts": {
+    "control": {
+      "simpleqa_verified": 8
+    },
+    "freshness": {
+      "freshqa": 4
+    },
+    "multihop": {
+      "bamboogle": 5,
+      "frames": 5
+    },
+    "ambiguity": {
+      "ambigdocs": 4
+    },
+    "abstention": {
+      "freshqa": 4
+    }
+  },
+  "dataset_sha256": "6678b0ac4a584139b967b251afdf5c898ff7b28bee84c1b2ad8fb210f58dcd62",
+  "sources": {
+    "simpleqa_verified": {
+      "hf_id": "google/simpleqa-verified",
+      "revision": "0dc97e0d28d8233463e005cdc4475cc2a13ba2dc",
+      "file": "simpleqa_verified.csv",
+      "license": "MIT",
+      "sha256": "b5db21155444763543fe31b67e7cf28ce2bb225742a5b889421c5f182e2f92f5",
+      "citation": "Haas et al. 2025, SimpleQA Verified"
+    },
+    "bamboogle": {
+      "hf_id": "chiayewken/bamboogle",
+      "revision": "5787baaae24a33baee4cf57a4cc743e8a02cd548",
+      "file": "data/test-00000-of-00001-fd9def31e0acf72c.parquet",
+      "license": "unspecified on HF card (Self-Ask repo is MIT)",
+      "sha256": "0a2dfaac73a9e604dc2b1a84b612550e09dbe92dcea652b83102af6d267c1270",
+      "citation": "Press et al. 2022, Measuring and Narrowing the Compositionality Gap (Self-Ask)"
+    },
+    "frames": {
+      "hf_id": "google/frames-benchmark",
+      "revision": "58d9fb6330f3ab1316d1eca12e5e8ef23dcc22ef",
+      "file": "test.tsv",
+      "license": "Apache-2.0",
+      "sha256": "4255093c93b595b5b04c7c8dde290b48ec87d72ca0fb0b760d9dd02740d669ff",
+      "citation": "Krishna et al. 2024, Fact, Fetch, and Reason (FRAMES)"
+    },
+    "musique": {
+      "hf_id": "dgslibisey/MuSiQue",
+      "revision": "c8f4f8c9465fb69d31a8eae894c3fd509c4ca321",
+      "file": "musique_ans_v1.0_dev.jsonl",
+      "license": "unspecified on HF card (original release CC-BY-4.0)",
+      "sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b",
+      "citation": "Trivedi et al. 2022, MuSiQue"
+    },
+    "ambigdocs": {
+      "hf_id": "yoonsanglee/AmbigDocs",
+      "revision": "19d318a5e6717f63b9b864aa804bc57f69e824df",
+      "file": "dev.json",
+      "license": "Apache-2.0",
+      "sha256": "43ab72b880337fac6442ea04accbda38d6a8e785eb2db4970585fac7ae775d68",
+      "citation": "Lee et al. 2024, AmbigDocs"
+    },
+    "freshqa": {
+      "local": "sources/freshqa_snapshot_2026-12-16.csv",
+      "license": "Apache-2.0",
+      "original_url": "https://docs.google.com/spreadsheets/d/1_8mi-yuK30mvoDJu1KQXD6ODem7MKMcIgVAwDSzJkjM",
+      "sha256": "3769244f66bb2666fe5160c8cc235339b7c54c61fc88d360995aa91d4c904789",
+      "citation": "Vu et al. 2023, FreshLLMs (FreshQA), sheet version of 2026-04-21"
+    }
+  },
+  "handwritten_sha256": null,
+  "gold_review_sha256": "6a4cf610610580a5037b95723f9548777249e4a32106721f8ca6c025d8be0ff3",
+  "needs_gold_recheck": [
+    "freshness-freshqa-401",
+    "freshness-freshqa-428",
+    "freshness-freshqa-438",
+    "freshness-freshqa-439",
+    "abstention-freshqa-12",
+    "abstention-freshqa-54"
+  ],
+  "builder_git_commit": "59bfbfa38a1f168604b640048f9c37eb687de248",
+  "built_at": "2026-12-16T23:56:57+00:00"
+}

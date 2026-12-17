@@ -9,3 +9,8 @@ dependencies = [
     "python-dotenv>=1.2.1",
     "rich>=15.0.0",
 ]
+
+[dependency-groups]
+eval = [
+    "pyarrow>=26.0.1",
+]

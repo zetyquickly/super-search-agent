@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from display import LiveTrace, console
+from pricing import usage_cost
 from tools import TOOLS, run_tool
 
 SRC = Path(__file__).parent
@@ -58,8 +59,11 @@ class AgentResult:
     tool_calls: list[ToolCall] = field(default_factory=list)
     stop_reason: str | None = None
     model: str = ""
-    input_tokens: int = 0
+    input_tokens: int = 0          # uncached input only
     output_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    cost_usd: float = 0.0
     seconds: float = 0.0
     model_calls: int = 0
     progress_updates: list[str] = field(default_factory=list)
@@ -72,7 +76,7 @@ class AgentResult:
 def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
               system: str | None = None, client: anthropic.Anthropic | None = None,
               max_tool_rounds: int = MAX_TOOL_ROUNDS,
-              on_event: EventSink | None = None) -> AgentResult:
+              on_event: EventSink | None = None, use_tools: bool = True) -> AgentResult:
     """Run the tool loop. on_event(name, data) receives model_start / model_done /
     tool_start / tool_done events for live display."""
     client = client or anthropic.Anthropic()
@@ -93,23 +97,32 @@ def run_agent(question: str, *, model: str = DEFAULT_MODEL, effort: str = DEFAUL
     for round_ in range(max_tool_rounds + 1):
         # On the last round, take tools away so the model must answer with what it has.
         last = round_ == max_tool_rounds
-        emit("model_start", {"round": round_ + 1, "model": model, "tools_allowed": not last})
+        emit("model_start", {"round": round_ + 1, "model": model,
+                             "tools_allowed": use_tools and not last})
+        tool_args = ({"tools": TOOLS, "tool_choice": {"type": "none"} if last else {"type": "auto"}}
+                     if use_tools else {})
         t = time.perf_counter()
         response = client.beta.messages.create(
             model=model,
             max_tokens=16000,
             system=system,
-            tools=TOOLS,
-            tool_choice={"type": "none"} if last else {"type": "auto"},
             messages=messages,
             output_config={"effort": effort},
+            # Each round resends the whole conversation; cache it so reruns of the prefix
+            # are billed at the cache-read rate.
+            cache_control={"type": "ephemeral"},
             betas=betas,
             fallbacks="default",
+            **tool_args,
             **extra,
         )
+        u = response.usage
         result.model_calls += 1
-        result.input_tokens += response.usage.input_tokens
-        result.output_tokens += response.usage.output_tokens
+        result.input_tokens += u.input_tokens
+        result.output_tokens += u.output_tokens
+        result.cache_write_tokens += u.cache_creation_input_tokens or 0
+        result.cache_read_tokens += u.cache_read_input_tokens or 0
+        result.cost_usd += usage_cost(response.model, u)
         result.stop_reason = response.stop_reason
         result.model = response.model
         messages.append({"role": "assistant", "content": response.content})

@@ -116,7 +116,7 @@ class LiveTrace:
                 else "[yellow]search used: no[/] [dim](answered from model knowledge)[/]")
         stats = Text.from_markup(
             f"{used}\n[dim]{r.model} · {_plural(r.model_calls, 'model call')} · {r.seconds:.1f}s · "
-            f"{r.input_tokens:,} in / {r.output_tokens:,} out tokens · stop={r.stop_reason}[/]")
+            f"{r.input_tokens + r.cache_write_tokens + r.cache_read_tokens:,} in ({r.cache_read_tokens:,} cached) / {r.output_tokens:,} out tokens · ${r.cost_usd:.3f} · stop={r.stop_reason}[/]")
         console.print(Panel(Group(Markdown(r.answer or "_(empty answer)_"), Text(), stats),
                             title="[bold]Answer[/]", title_align="left",
                             border_style="green" if r.stop_reason == "end_turn" else "yellow",
